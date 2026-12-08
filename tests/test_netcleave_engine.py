@@ -1,12 +1,12 @@
-"""Tests de la anotacion de Fase 5b (src/engines/netcleave_engine.py): coincidencia de
-corte proteasomal C-terminal exacto entre un traceback de MHC-I/II y la salida de
-NetCleave.
+"""Tests of the Phase 5b annotation (src/engines/netcleave_engine.py): the match of an
+exact C-terminal proteasomal cut between an MHC-I/II traceback and NetCleave's output.
 
-Cubre ``annotate_cterm_cleavage`` (funcion pura, sin subprocess): dado un candidato y una
-o mas ventanas de corte candidatas, verifica que solo cuenta un match cuando
-``cleavage_position`` cae EXACTO un residuo despues del ultimo residuo del candidato dentro
-de su secuencia origen -- no "hay algun corte en la region" en sentido laxo. ``predict_cleavage``
-en si depende del binario real (venv dedicado), fuera del alcance de un test unitario.
+It covers ``annotate_cterm_cleavage`` (a pure function, no subprocess): given a
+candidate and one or more candidate cut windows, it verifies that a match counts only
+when ``cleavage_position`` falls EXACTLY one residue after the candidate's last
+residue inside its source sequence -- not "there is some cut in the region" in a lax
+sense. ``predict_cleavage`` itself depends on the real binary (a dedicated venv),
+outside the scope of a unit test.
 """
 
 import pandas as pd
@@ -28,14 +28,14 @@ def _cleavage_row(source_sequence, cleavage_position, cleavage_score=0.5):
     }
 
 
-def test_traceback_vacio_devuelve_columnas_nuevas_sin_matches():
+def test_an_empty_traceback_returns_the_new_columns_with_no_matches():
     result = annotate_cterm_cleavage(pd.DataFrame(columns=["accession", "sequence_f5"]), pd.DataFrame())
 
     assert list(result.columns) == ["accession", "sequence_f5", "netcleave_c_term_match", "netcleave_c_term_score"]
     assert result.empty
 
 
-def test_cleavage_vacio_no_matchea_nada():
+def test_an_empty_cleavage_matches_nothing():
     traceback_df = _traceback("DEFGHIJK")
 
     result = annotate_cterm_cleavage(traceback_df, pd.DataFrame())
@@ -44,10 +44,10 @@ def test_cleavage_vacio_no_matchea_nada():
     assert pd.isna(result.iloc[0]["netcleave_c_term_score"])
 
 
-def test_corte_exacto_en_el_limite_c_terminal_matchea():
-    # source_sequence = 'ABCDEFGHIJKLMNOP', candidato 'DEFGHIJK' termina en
-    # offset 3 (0-idx) + len 8 = 11 (0-idx exclusivo) -> el corte 1-indexado
-    # INMEDIATAMENTE DESPUES cae en la posicion 3 + 8 + 1 = 12.
+def test_exact_cleavage_at_the_c_terminal_boundary_matches():
+    # source_sequence = 'ABCDEFGHIJKLMNOP'; the candidate 'DEFGHIJK' ends at
+    # offset 3 (0-indexed) + len 8 = 11 (0-indexed exclusive) -> the 1-indexed cut
+    # IMMEDIATELY AFTER falls at position 3 + 8 + 1 = 12.
     traceback_df = _traceback("DEFGHIJK")
     cleavage_df = pd.DataFrame([_cleavage_row("ABCDEFGHIJKLMNOP", cleavage_position=12, cleavage_score=0.87)])
 
@@ -57,9 +57,9 @@ def test_corte_exacto_en_el_limite_c_terminal_matchea():
     assert result.iloc[0]["netcleave_c_term_score"] == 0.87
 
 
-def test_corte_desplazado_un_residuo_no_matchea():
+def test_cleavage_shifted_by_one_residue_does_not_match():
     traceback_df = _traceback("DEFGHIJK")
-    # Un residuo antes (11) y uno despues (13) del limite exacto (12): ninguno cuenta.
+    # One residue before (11) and one after (13) the exact boundary (12): neither counts.
     cleavage_df = pd.DataFrame(
         [
             _cleavage_row("ABCDEFGHIJKLMNOP", cleavage_position=11),
@@ -72,8 +72,8 @@ def test_corte_desplazado_un_residuo_no_matchea():
     assert result.iloc[0]["netcleave_c_term_match"] == False  # noqa: E712 (numpy bool, no Python bool)
 
 
-def test_candidato_sin_secuencia_origen_correspondiente_no_matchea():
-    traceback_df = _traceback("ZZZZZZZZ")  # no es substring de ninguna source_sequence
+def test_candidate_without_a_matching_origin_sequence_does_not_match():
+    traceback_df = _traceback("ZZZZZZZZ")  # not a substring of any source_sequence
     cleavage_df = pd.DataFrame([_cleavage_row("ABCDEFGHIJKLMNOP", cleavage_position=12)])
 
     result = annotate_cterm_cleavage(traceback_df, cleavage_df)
@@ -81,14 +81,14 @@ def test_candidato_sin_secuencia_origen_correspondiente_no_matchea():
     assert result.iloc[0]["netcleave_c_term_match"] == False  # noqa: E712 (numpy bool, no Python bool)
 
 
-def test_toma_el_mejor_score_entre_multiples_matches_exactos():
+def test_it_takes_the_best_score_among_several_exact_matches():
     traceback_df = _traceback("DEFGHIJK")
-    # Dos secuencias origen distintas, ambas contienen el candidato con
-    # corte exacto en el limite -- debe quedarse con el score mas alto.
+    # Two different source sequences, both holding the candidate with an exact cut
+    # at the boundary -- the higher score must be kept.
     cleavage_df = pd.DataFrame(
         [
             _cleavage_row("ABCDEFGHIJKLMNOP", cleavage_position=12, cleavage_score=0.30),
-            # 'DEFGHIJK' arranca en offset 2 de 'XXDEFGHIJKYYY' -> limite exacto = 2+8+1 = 11.
+            # 'DEFGHIJK' starts at offset 2 of 'XXDEFGHIJKYYY' -> the exact boundary = 2+8+1 = 11.
             _cleavage_row("XXDEFGHIJKYYY", cleavage_position=11, cleavage_score=0.95),
         ]
     )
@@ -113,7 +113,7 @@ def test_multiples_candidatos_independientes():
     assert result.iloc[1]["accession"] == "ACC2"
 
 
-def test_no_muta_el_traceback_original():
+def test_it_does_not_mutate_the_original_traceback():
     traceback_df = _traceback("DEFGHIJK")
     original_columns = list(traceback_df.columns)
 

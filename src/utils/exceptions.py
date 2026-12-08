@@ -3,137 +3,139 @@
 
 
 class PipelineError(Exception):
-    """Clase base para todos los errores controlados del pipeline."""
+    """Base class for every controlled error of the pipeline."""
 
 
 class InvalidSequenceError(PipelineError):
-    """Una secuencia FASTA individual tiene residuos invalidos o longitud insuficiente.
+    """An individual FASTA sequence has invalid residues or insufficient length.
 
-    Este error es recuperable a nivel de registro: el modulo de saneamiento lo captura
-    internamente y descarta unicamente la secuencia afectada, sin detener el lote.
+    This error is recoverable at record level: the sanitization module catches it
+    internally and discards the affected sequence alone, without stopping the batch.
     """
 
 
 class FastaFormatError(PipelineError):
-    """El archivo FASTA de entrada no cumple la sintaxis minima (sin cabeceras '>').
+    """The input FASTA file does not meet the minimum syntax (no '>' headers).
 
-    Es un error fatal: detiene el pipeline antes de iniciar cualquier fase.
+    This is a fatal error: it stops the pipeline before any phase begins.
     """
 
 
 class ModelLoadError(PipelineError):
-    """Fallo fatal al cargar pesos, tokenizer o arquitectura de un motor de inferencia.
+    """A fatal failure loading an inference engine's weights, tokenizer or architecture.
 
-    Cubre tanto la carga de ESM-2 desde HuggingFace Hub/cache local como la carga
-    de pesos entrenados de la 1D-CNN de antigenicidad. Detiene el pipeline.
+    It covers both loading ESM-2 from the HuggingFace Hub or the local cache and
+    loading the trained weights of the antigenicity 1D-CNN. It stops the pipeline.
     """
 
 
 class EngineExecutionError(PipelineError):
-    """Error durante el computo de inferencia de un lote (forward pass, subprocess).
+    """An error during a batch's inference computation (forward pass, subprocess).
 
-    Recuperable a nivel de lote: se loggea y se propaga para que el orquestador
-    decida si continuar con los lotes restantes o abortar.
+    Recoverable at batch level: it is logged and propagated so the orchestrator can
+    decide whether to continue with the remaining batches or abort.
     """
 
 
 class CLIWrapperError(EngineExecutionError):
-    """Fallo especifico de la ejecucion desacoplada por subprocess (CLIWrapperEngine).
+    """A failure specific to the decoupled subprocess execution (CLIWrapperEngine).
 
-    Cubre codigos de salida distintos de cero, timeouts y salidas no parseables
-    del binario externo (p. ej. ``bepipred-cli``).
+    It covers non-zero exit codes, timeouts and unparseable output from the external
+    binary (``bepipred-cli``, for instance).
     """
 
 
 class BepiPredExecutionError(EngineExecutionError):
-    """Fallo al ejecutar BepiPred-3.0 localmente (Fase 2, via subprocess).
+    """A failure running BepiPred-3.0 locally (Phase 2, through a subprocess).
 
-    Cubre tanto la instalacion local ausente (paquete de codigo fuente con
-    licencia academica DTU Health Tech no descargado, ver
-    ``Settings.BEPIPRED_DOWNLOAD_URL``) como fallos del propio subproceso
-    (exit code distinto de cero, timeout, formato de salida inesperado),
-    traducidos a un mensaje accionable en vez de un ``FileNotFoundError`` o
-    una traza cruda de ``subprocess``.
+    It covers both a missing local installation (the source package under a
+    DTU Health Tech academic licence not having been downloaded, see
+    ``Settings.BEPIPRED_DOWNLOAD_URL``) and failures of the subprocess itself
+    (a non-zero exit code, a timeout, an unexpected output format),
+    translated into an actionable message rather than a ``FileNotFoundError``
+    or a raw ``subprocess`` traceback.
     """
 
 
 class EpidopeExecutionError(EngineExecutionError):
-    """Fallo al ejecutar EpiDope localmente (Fase 2, via subprocess/conda run).
+    """A failure running EpiDope locally (Phase 2, through subprocess/conda run).
 
-    Cubre tanto el entorno conda dedicado ausente (paquete open-source MIT,
-    ver ``Settings.EPIDOPE_DOWNLOAD_URL``) como fallos del propio subproceso
-    (exit code distinto de cero, timeout, formato de salida inesperado),
-    traducidos a un mensaje accionable en vez de un ``FileNotFoundError`` o
-    una traza cruda de ``subprocess``.
+    It covers both a missing dedicated conda environment (an open-source MIT
+    package, see ``Settings.EPIDOPE_DOWNLOAD_URL``) and failures of the
+    subprocess itself (a non-zero exit code, a timeout, an unexpected output
+    format), translated into an actionable message rather than a
+    ``FileNotFoundError`` or a raw ``subprocess`` traceback.
     """
 
 
 class DatasetPrepError(PipelineError):
-    """Fallo durante la curacion del dataset de entrenamiento (IEDB/UniProt).
+    """A failure during curation of the training dataset (IEDB/UniProt).
 
-    Cubre errores de red irrecuperables tras agotar reintentos y respuestas de
-    API con un volumen de datos insuficiente para curar un dataset balanceado.
+    It covers unrecoverable network errors after retries are exhausted, and API
+    responses with too little data to curate a balanced dataset.
     """
 
 
 class BlastExecutionError(EngineExecutionError):
-    """Fallo al ejecutar el filtro de tolerancia inmunologica (Fase 4, BLASTp local).
+    """A failure running the immunological tolerance filter (Phase 4, local BLASTp).
 
-    Cubre binario 'blastp' ausente del PATH, base de datos local no encontrada
-    (proteoma humano sin indexar con makeblastdb) y fallos del propio proceso
-    (exit code distinto de cero, timeout).
+    It covers a 'blastp' binary missing from the PATH, a local database not found
+    (a human proteome not indexed with makeblastdb) and failures of the process
+    itself (a non-zero exit code, a timeout).
     """
 
 
 class ImmunogenicityExecutionError(EngineExecutionError):
-    """Fallo al ejecutar la prediccion de presentacion T-helper MHC-II (Fase 5).
+    """A failure running the T-helper MHC-II presentation prediction (Phase 5).
 
-    Cubre la instalacion local de NetMHCIIpan-4.3 ausente (paquete con
-    licencia academica DTU Health Tech no descargado/instalado, ver
-    ``Settings.NETMHCIIPAN_DOWNLOAD_URL``), fallos del propio subproceso
-    (exit code distinto de cero, timeout) y formato de salida .xls
-    inesperado.
+    It covers a missing local installation of NetMHCIIpan-4.3 (a package
+    under a DTU Health Tech academic licence not having been
+    downloaded/installed, see ``Settings.NETMHCIIPAN_DOWNLOAD_URL``),
+    failures of the subprocess itself (a non-zero exit code, a timeout) and
+    an unexpected .xls output format.
     """
 
 
 class DiscoTopeExecutionError(EngineExecutionError):
-    """Fallo al ejecutar DiscoTope-3.0 localmente (Fase 2, motor estructural).
+    """A failure running DiscoTope-3.0 locally (Phase 2, structural engine).
 
-    Cubre entorno ``.venv-discotope`` ausente/incompleto, pesos de ESM-IF1 no
-    cacheados (ver ``Settings.DISCOTOPE_WEIGHTS_CACHE_DIR``) y fallos del
-    propio subproceso (exit code distinto de cero, timeout, formato de salida
-    inesperado), traducidos a un mensaje accionable.
+    It covers a missing or incomplete ``.venv-discotope`` environment,
+    ESM-IF1 weights not being cached (see
+    ``Settings.DISCOTOPE_WEIGHTS_CACHE_DIR``) and failures of the subprocess
+    itself (a non-zero exit code, a timeout, an unexpected output format),
+    translated into an actionable message.
     """
 
 
 class ScanNetExecutionError(EngineExecutionError):
-    """Fallo al ejecutar ScanNet localmente (Fase 2, motor estructural).
+    """A failure running ScanNet locally (Phase 2, structural engine).
 
-    Cubre ambos runtimes (``Settings.SCANNET_RUNTIME``): entorno
-    ``.venv-scannet`` ausente para el runtime ``venv``, o daemon/imagen Docker
-    ausente para el runtime ``docker``. Tambien cubre fallos del propio
-    proceso (exit code distinto de cero, timeout, formato de salida
-    inesperado).
+    It covers both runtimes (``Settings.SCANNET_RUNTIME``): a missing
+    ``.venv-scannet`` environment for the ``venv`` runtime, or a missing
+    Docker daemon or image for the ``docker`` runtime. It also covers
+    failures of the process itself (a non-zero exit code, a timeout, an
+    unexpected output format).
     """
 
 
 class StructureParsingError(PipelineError):
-    """Fallo al parsear una estructura de entrada (PDB/mmCIF) en Fase 1.5.
+    """A failure parsing an input structure (PDB/mmCIF) in Phase 1.5.
 
-    Cubre archivos corruptos o sin sintaxis valida, ausencia de cualquier
-    cadena proteica con al menos un residuo de aminoacido valido en la
-    estructura, y fallos al resolver la estrategia de seleccion de cadena
-    configurada (``Settings.PDB_CHAIN_SELECTION_STRATEGY``). Es fatal: no hay
-    manera segura de continuar sin una cadena de referencia valida.
+    It covers corrupt files and files without valid syntax, the absence of any
+    protein chain with at least one valid amino acid residue in the structure,
+    and failures resolving the configured chain selection strategy
+    (``Settings.PDB_CHAIN_SELECTION_STRATEGY``). It is fatal: there is no safe
+    way to continue without a valid reference chain.
     """
 
 
 class InputRoutingError(PipelineError):
-    """Fallo al determinar el tipo de un archivo de entrada, o combinacion no soportada.
+    """A failure determining an input file's type, or an unsupported combination.
 
-    Cubre tanto un archivo cuyo tipo (FASTA vs estructura) no puede
-    determinarse con confianza por extension ni por contenido, como una
-    combinacion ``input_type``/``PDB_PROCESSING_MODE`` sin motores definidos
-    en ``ENGINE_REGISTRY`` (ver ``src.engines.engine_registry.active_engines_for``).
-    Es fatal: detiene el pipeline antes de correr cualquier fase.
+    It covers both a file whose type (FASTA versus structure) cannot be
+    determined with confidence from its extension or its content, and an
+    ``input_type``/``PDB_PROCESSING_MODE`` combination with no engines defined
+    in ``ENGINE_REGISTRY`` (see
+    ``src.engines.engine_registry.active_engines_for``). It is fatal: it stops
+    the pipeline before any phase runs.
     """

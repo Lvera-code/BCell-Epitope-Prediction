@@ -54,7 +54,7 @@ from src.utils.table_format import Column, print_fixed_width_table
 
 logger = setup_logger(__name__)
 
-# Columnas del formato tabular '-outfmt 6' de BLAST, en orden fijo.
+# Columns of BLAST's '-outfmt 6' tabular format, in fixed order.
 _OUTFMT6_COLUMNS: List[str] = [
     "qseqid", "sseqid", "pident", "length", "mismatch", "gapopen",
     "qstart", "qend", "sstart", "send", "evalue", "bitscore",
@@ -62,40 +62,41 @@ _OUTFMT6_COLUMNS: List[str] = [
 
 
 def _check_blast_environment(db_path: Path) -> None:
-    """Valida que 'blastp' este en el PATH y que la base de datos exista.
+    """Check that 'blastp' is on the PATH and that the database exists.
 
     Raises:
-        BlastExecutionError: Con instrucciones de instalacion si falta el
-            binario o la base de datos local del proteoma humano (incluyendo
-            un recordatorio de la variable de entorno ``BLAST_HUMAN_DB``).
+        BlastExecutionError: With installation instructions if the binary or
+            the local human proteome database is missing (including a reminder
+            of the ``BLAST_HUMAN_DB`` environment variable).
     """
     if shutil.which("blastp") is None:
         raise BlastExecutionError(
-            "El binario 'blastp' no esta disponible en el PATH. Instala NCBI BLAST+ "
-            "(ver README.md - Seccion de Instalacion) y vuelve a intentarlo."
+            "The 'blastp' binary is not available on PATH. Install NCBI BLAST+ "
+            "(see README.md - Installation section) and try again."
         )
 
     if not Path(f"{db_path}.phr").is_file():
         raise BlastExecutionError(
-            f"No se encontro la base de datos BLAST del proteoma humano en '{db_path}' "
-            f"(falta '{db_path}.phr'). Define la variable de entorno BLAST_HUMAN_DB "
-            "apuntando al prefijo de una base de datos ya indexada con 'makeblastdb', "
-            "o descarga el proteoma de Homo sapiens e indexalo en la ruta por defecto "
-            "'reference_db/human_proteome_db' (ver README.md - Seccion de Instalacion) "
-            "antes de correr la Fase 4."
+            f"The human proteome BLAST database was not found at '{db_path}' "
+            f"('{db_path}.phr' is missing). Set the BLAST_HUMAN_DB environment variable "
+            "to the prefix of a database already indexed with 'makeblastdb', "
+            "or download the Homo sapiens proteome and index it at the default path "
+            "'reference_db/human_proteome_db' (see README.md - Installation section) "
+            "before running Phase 4."
         )
 
 
 def _select_task(sequence_length: int, short_max_len: int = Settings.BLAST_SHORT_PEPTIDE_MAX_LEN) -> str:
-    """Selecciona dinamicamente el algoritmo de BLASTp segun la longitud del peptido.
+    """Select the BLASTp algorithm dynamically according to the peptide's length.
 
     Args:
-        sequence_length: Longitud (aa) del peptido candidato.
-        short_max_len: Umbral (inclusive) por debajo o igual al cual se usa
-            ``blastp-short`` en vez de ``blastp``.
+        sequence_length: Length (aa) of the candidate peptide.
+        short_max_len: Threshold (inclusive) at or below which
+            ``blastp-short`` is used instead of ``blastp``.
 
     Returns:
-        ``"blastp-short"`` si ``sequence_length <= short_max_len``, si no ``"blastp"``.
+        ``"blastp-short"`` if ``sequence_length <= short_max_len``, otherwise
+        ``"blastp"``.
     """
     return "blastp-short" if sequence_length <= short_max_len else "blastp"
 
@@ -105,23 +106,23 @@ def _select_evalue(
     short_max_len: int = Settings.BLAST_SHORT_PEPTIDE_MAX_LEN,
     medium_max_len: int = Settings.BLAST_MEDIUM_PEPTIDE_MAX_LEN,
 ) -> float:
-    """Selecciona dinamicamente el E-value segun el tramo de longitud del peptido.
+    """Select the E-value dynamically according to the peptide's length band.
 
-    La estadistica de BLAST depende fuertemente de la longitud de la consulta:
-    un e-value estricto (por defecto ~10 o menor) descarta como "no
-    significativos" hits identicos de peptidos cortos, arruinando el filtro
-    de autoinmunidad justo donde mas importa. Para consultas largas ocurre lo
-    contrario: un e-value laxo generaria ruido de homologias irrelevantes.
+    BLAST statistics depend heavily on the query's length: a strict e-value
+    (the default of about 10, or lower) discards identical hits of short
+    peptides as "not significant", ruining the autoimmunity filter exactly
+    where it matters most. For long queries the opposite holds: a lax e-value
+    would generate noise from irrelevant homologies.
 
     Args:
-        sequence_length: Longitud (aa) del peptido candidato.
-        short_max_len: Umbral (inclusive) del tramo "corto".
-        medium_max_len: Umbral (inclusive) del tramo "intermedio".
+        sequence_length: Length (aa) of the candidate peptide.
+        short_max_len: Threshold (inclusive) of the "short" band.
+        medium_max_len: Threshold (inclusive) of the "medium" band.
 
     Returns:
-        ``Settings.BLAST_EVALUE_SHORT`` si ``sequence_length <= short_max_len``;
-        ``Settings.BLAST_EVALUE_MEDIUM`` si ``short_max_len < sequence_length <= medium_max_len``;
-        ``Settings.BLAST_EVALUE_LONG`` en caso contrario.
+        ``Settings.BLAST_EVALUE_SHORT`` if ``sequence_length <= short_max_len``;
+        ``Settings.BLAST_EVALUE_MEDIUM`` if ``short_max_len < sequence_length <= medium_max_len``;
+        ``Settings.BLAST_EVALUE_LONG`` otherwise.
     """
     if sequence_length <= short_max_len:
         return Settings.BLAST_EVALUE_SHORT
@@ -134,33 +135,34 @@ def _run_blastp_batch(
     records: List[Tuple[int, str]], task: str, db: Path, evalue: float,
     max_target_seqs: Optional[int] = None,
 ) -> pd.DataFrame:
-    """Ejecuta, via ``subprocess.run``, un lote homogeneo de peptidos con un mismo '-task'.
+    """Run, through ``subprocess.run``, a homogeneous batch of peptides sharing one '-task'.
 
     Args:
-        records: Lista de ``(indice_original, secuencia)`` a consultar.
-        task: ``"blastp-short"`` o ``"blastp"`` (todos los ``records`` deben
-            corresponder a la misma tarea; el llamador se encarga de agrupar).
-        db: Prefijo de la base de datos BLAST local.
-        evalue: E-value usado en la busqueda.
-        max_target_seqs: Tope de hits (distintos) que BLAST puede devolver
-            POR QUERY. ``None`` (default) deja el valor por defecto de BLAST+
-            (500) sin pasar el flag -- suficiente para Fase 4 (solo importa
-            la identidad MAXIMA, que BLAST siempre devuelve dentro de sus
-            primeros hits por score/e-value, nunca fuera de los 500,
-            independientemente del tamaño de la base). Un llamador que
-            necesite contar TODOS los hits que pasan un umbral (amplitud,
-            ver ``conservation_engine.run_conservation_filter``) debe pasar
-            explicitamente un valor >= al numero de secuencias del panel --
-            si no, el conteo de amplitud queda truncado en silencio en
-            candidatos muy conservados (BLAST no avisa, simplemente deja de
-            reportar mas alla del limite).
+        records: A list of ``(original_index, sequence)`` pairs to query.
+        task: ``"blastp-short"`` or ``"blastp"`` (every entry in ``records``
+            must correspond to the same task; grouping is the caller's
+            responsibility).
+        db: Prefix of the local BLAST database.
+        evalue: E-value used in the search.
+        max_target_seqs: Cap on the (distinct) hits BLAST may return PER
+            QUERY. ``None`` (the default) leaves BLAST+'s own default (500) in
+            place without passing the flag -- enough for Phase 4, where only
+            the MAXIMUM identity matters, which BLAST always returns among its
+            first hits by score/e-value and never beyond the first 500,
+            whatever the size of the database. A caller that needs to count
+            ALL hits passing a threshold (breadth, see
+            ``conservation_engine.run_conservation_filter``) must pass a value
+            explicitly that is at least the number of sequences in the panel
+            -- otherwise the breadth count is silently truncated on highly
+            conserved candidates (BLAST gives no warning, it simply stops
+            reporting beyond the limit).
 
     Returns:
-        DataFrame en formato ``-outfmt 6`` con los hits encontrados (vacio si
-        ``records`` esta vacio o BLAST no encontro ningun hit).
+        A DataFrame in ``-outfmt 6`` format with the hits found (empty if
+        ``records`` is empty or BLAST found no hit).
 
     Raises:
-        BlastExecutionError: Si el proceso termina con error o excede el timeout.
+        BlastExecutionError: If the process ends in error or exceeds the timeout.
     """
     if not records:
         return pd.DataFrame(columns=_OUTFMT6_COLUMNS)
@@ -182,16 +184,16 @@ def _run_blastp_batch(
         ]
         if max_target_seqs is not None:
             cmd += ["-max_target_seqs", str(max_target_seqs)]
-        logger.info("Ejecutando BLASTp (-task %s) sobre %d peptido(s): %s", task, len(records), " ".join(cmd))
+        logger.info("Running BLASTp (-task %s) over %d peptide(s): %s", task, len(records), " ".join(cmd))
         try:
             subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300)
         except subprocess.CalledProcessError as exc:
             raise BlastExecutionError(
-                f"blastp (-task {task}) termino con exit code {exc.returncode}: "
-                f"{(exc.stderr or '<sin stderr>')[:2000]}"
+                f"blastp (-task {task}) finished with exit code {exc.returncode}: "
+                f"{(exc.stderr or '<no stderr>')[:2000]}"
             ) from exc
         except subprocess.TimeoutExpired as exc:
-            raise BlastExecutionError(f"blastp (-task {task}) excedio el tiempo limite de 300s.") from exc
+            raise BlastExecutionError(f"blastp (-task {task}) exceeded the 300s time limit.") from exc
 
         if out_path.stat().st_size == 0:
             return pd.DataFrame(columns=_OUTFMT6_COLUMNS)
@@ -201,35 +203,36 @@ def _run_blastp_batch(
 def _max_identity_by_query(
     hits: pd.DataFrame, query_lengths: pd.Series, min_query_coverage: float
 ) -> pd.Series:
-    """Maxima identidad por query, ignorando hits cuyo alineamiento no cubre lo suficiente.
+    """Maximum identity per query, ignoring hits whose alignment does not cover enough.
 
-    Logica pura (sin subprocess ni binarios), separada de
-    :func:`run_blastp_filter` para poder testearla sin 'blastp' instalado
-    (mismo criterio del resto de este modulo, ver docstring de
+    Pure logic (no subprocess, no binaries), kept separate from
+    :func:`run_blastp_filter` so it can be tested without 'blastp' installed
+    (the same criterion as the rest of this module, see the docstring of
     ``tests/test_blast_engine.py``).
 
-    CONFIRMADO EMPIRICAMENTE (ver ADR en ``Settings.BLAST_MIN_QUERY_COVERAGE``):
-    sin este filtro, un fragmento de 5-6 aa 100% identico dentro de un
-    peptido de 14-31 aa -estadisticamente esperable por azar contra el
-    proteoma humano completo, no una homologia real- contaba igual que un
-    homologo autentico de longitud completa, rechazando casi cualquier
-    peptido corto por "Autoinmunidad" sin importar si de verdad se parecia a
-    algo humano.
+    CONFIRMED EMPIRICALLY (see the ADR in
+    ``Settings.BLAST_MIN_QUERY_COVERAGE``): without this filter, a 5-6 aa
+    fragment at 100% identity inside a 14-31 aa peptide -- statistically
+    expected by chance against the full human proteome rather than a real
+    homology -- counted the same as a genuine full-length homolog, rejecting
+    almost any short peptide for "Autoimmunity" regardless of whether it
+    really resembled anything human.
 
     Args:
-        hits: DataFrame en formato ``-outfmt 6`` (columnas ``_OUTFMT6_COLUMNS``),
-            con ``qseqid`` en formato ``'peptide_{idx}'`` donde ``idx`` es un
-            indice presente en ``query_lengths``.
-        query_lengths: ``indice -> longitud (aa)`` del peptido consultado
-            (``epitopes_df["sequence"].str.len()`` en :func:`run_blastp_filter`).
-        min_query_coverage: Fraccion minima (0-1) de la longitud del peptido
-            que un alineamiento debe cubrir para contar hacia la maxima
-            identidad (``Settings.BLAST_MIN_QUERY_COVERAGE`` por defecto).
+        hits: A DataFrame in ``-outfmt 6`` format (the ``_OUTFMT6_COLUMNS``),
+            with ``qseqid`` in the form ``'peptide_{idx}'`` where ``idx`` is
+            an index present in ``query_lengths``.
+        query_lengths: ``index -> length (aa)`` of the queried peptide
+            (``epitopes_df["sequence"].str.len()`` in
+            :func:`run_blastp_filter`).
+        min_query_coverage: Minimum fraction (0-1) of the peptide's length an
+            alignment must cover to count towards the maximum identity
+            (``Settings.BLAST_MIN_QUERY_COVERAGE`` by default).
 
     Returns:
-        Serie indexada por ``qseqid`` con la maxima identidad entre los hits
-        que superan ``min_query_coverage``. Vacia si ``hits`` esta vacio o
-        ningun hit cubre lo suficiente.
+        A Series indexed by ``qseqid`` holding the maximum identity among the
+        hits that exceed ``min_query_coverage``. Empty if ``hits`` is empty or
+        no hit covers enough.
     """
     if hits.empty:
         return pd.Series(dtype=float)
@@ -250,47 +253,47 @@ def run_blastp_filter(
     identity_threshold: float = Settings.BLAST_IDENTITY_THRESHOLD,
     min_query_coverage: float = Settings.BLAST_MIN_QUERY_COVERAGE,
 ) -> pd.DataFrame:
-    """Ejecuta BLASTp local sobre cada peptido de ``epitopes_df`` y anota tolerancia.
+    """Run local BLASTp over each peptide of ``epitopes_df`` and annotate tolerance.
 
-    Cada peptido se enruta dinamicamente a un tramo de (``-task``, E-value)
-    segun su longitud (ver :func:`_select_task` / :func:`_select_evalue`), en
-    lotes separados por tramo:
+    Each peptide is routed dynamically into a (``-task``, E-value) band
+    according to its length (see :func:`_select_task` / :func:`_select_evalue`),
+    in batches separated by band:
 
     * ``<= Settings.BLAST_SHORT_PEPTIDE_MAX_LEN`` aa -> ``blastp-short``,
-      ``evalue=Settings.BLAST_EVALUE_SHORT`` (laxo: la estadistica de BLAST
-      penaliza a los peptidos cortos y descartaria hits identicos reales).
-    * ``Settings.BLAST_SHORT_PEPTIDE_MAX_LEN`` < longitud ``<=
+      ``evalue=Settings.BLAST_EVALUE_SHORT`` (lax: BLAST statistics penalize
+      short peptides and would discard real identical hits).
+    * ``Settings.BLAST_SHORT_PEPTIDE_MAX_LEN`` < length ``<=
       Settings.BLAST_MEDIUM_PEPTIDE_MAX_LEN`` aa -> ``blastp``,
       ``evalue=Settings.BLAST_EVALUE_MEDIUM``.
     * ``> Settings.BLAST_MEDIUM_PEPTIDE_MAX_LEN`` aa -> ``blastp``,
-      ``evalue=Settings.BLAST_EVALUE_LONG`` (estricto: evita ruido de
-      homologias irrelevantes en consultas largas).
+      ``evalue=Settings.BLAST_EVALUE_LONG`` (strict: it avoids noise from
+      irrelevant homologies on long queries).
 
     Args:
-        epitopes_df: Salida de la Fase 3 (``extract_epitopes``), debe contener
-            una columna ``sequence`` con el peptido candidato de cada fila.
-        db_path: Prefijo (sin extension) de la base de datos BLAST local
-            (por defecto, ``Settings.BLAST_HUMAN_DB``).
-        identity_threshold: Porcentaje de identidad (exclusivo) por encima del
-            cual un peptido se descarta por riesgo de autoinmunidad.
-        min_query_coverage: Fraccion minima (0-1) de la longitud del peptido
-            que un alineamiento de BLAST debe cubrir para contar hacia
-            ``max_pident`` (ver :func:`_max_identity_by_query` y el ADR en
-            ``Settings.BLAST_MIN_QUERY_COVERAGE``): sin este filtro, un
-            fragmento minusculo 100% identico (estadisticamente esperable
-            por azar contra un proteoma completo) rechazaba peptidos que no
-            se parecen realmente a nada humano.
+        epitopes_df: Output of Phase 3 (``extract_epitopes``); it must hold a
+            ``sequence`` column with each row's candidate peptide.
+        db_path: Prefix (without extension) of the local BLAST database
+            (``Settings.BLAST_HUMAN_DB`` by default).
+        identity_threshold: Identity percentage (exclusive) above which a
+            peptide is discarded for autoimmunity risk.
+        min_query_coverage: Minimum fraction (0-1) of the peptide's length a
+            BLAST alignment must cover to count towards ``max_pident`` (see
+            :func:`_max_identity_by_query` and the ADR in
+            ``Settings.BLAST_MIN_QUERY_COVERAGE``): without this filter, a
+            minuscule fragment at 100% identity (statistically expected by
+            chance against a full proteome) rejected peptides that do not
+            really resemble anything human.
 
     Returns:
-        Copia de ``epitopes_df`` con columnas nuevas: ``blast_task`` (tarea
-        usada para ese peptido), ``blast_evalue`` (E-value del tramo
-        aplicado), ``max_pident`` (maxima identidad encontrada contra el
-        proteoma humano, 0.0 si no hubo hits) y ``status`` (``"Segura"`` o
-        ``"Autoinmunidad"``).
+        A copy of ``epitopes_df`` with new columns: ``blast_task`` (the task
+        used for that peptide), ``blast_evalue`` (the E-value of the band
+        applied), ``max_pident`` (the maximum identity found against the human
+        proteome, 0.0 if there were no hits) and ``status`` (``"Safe"`` or
+        ``"Autoimmunity"``).
 
     Raises:
-        BlastExecutionError: Si 'blastp' no esta instalado, la base de datos
-            no existe, o algun subproceso termina con error o timeout.
+        BlastExecutionError: If 'blastp' is not installed, the database does
+            not exist, or a subprocess ends in error or times out.
     """
     db = Path(db_path)
     _check_blast_environment(db)
@@ -322,30 +325,30 @@ def run_blastp_filter(
         float(max_identity_per_query.get(f"peptide_{idx}", 0.0)) for idx in result.index
     ]
     result["status"] = result["max_pident"].apply(
-        lambda pid: "Autoinmunidad" if pid > identity_threshold else "Segura"
+        lambda pid: "Autoimmunity" if pid > identity_threshold else "Safe"
     )
     return result
 
 
 def print_blast_report(blast_df: pd.DataFrame) -> None:
-    """Imprime el informe de tolerancia inmunologica: seguras vs. autoinmunidad."""
+    """Print the immunological tolerance report: safe versus autoimmune."""
     if blast_df.empty:
-        print("No hay peptidos candidatos de la Fase 3 para evaluar contra el proteoma humano.")
+        print("There are no Phase 3 candidate peptides to evaluate against the human proteome.")
         return
 
     seq_width = max(30, blast_df["sequence"].str.len().max() + 2)
     columns = [
-        Column("Secuencia", lambda r: r.sequence, seq_width, "<"),
-        Column("Tarea BLAST", lambda r: r.blast_task, 14, "<"),
+        Column("Sequence", lambda r: r.sequence, seq_width, "<"),
+        Column("BLAST task", lambda r: r.blast_task, 14, "<"),
         Column("E-value", lambda r: f"{r.blast_evalue:.3g}", 10, ">"),
-        Column("Identidad max (%)", lambda r: f"{r.max_pident:.2f}", 18, ">"),
-        Column("Veredicto", lambda r: r.status, 16, ">"),
+        Column("Max identity (%)", lambda r: f"{r.max_pident:.2f}", 18, ">"),
+        Column("Verdict", lambda r: r.status, 16, ">"),
     ]
     print_fixed_width_table(blast_df.itertuples(index=False), columns)
 
-    n_safe = int((blast_df["status"] == "Segura").sum())
-    n_rejected = int((blast_df["status"] == "Autoinmunidad").sum())
-    print(f"\nResumen Fase 4: {n_safe} segura(s) / {n_rejected} rechazada(s) por homologia con el proteoma humano.")
+    n_safe = int((blast_df["status"] == "Safe").sum())
+    n_rejected = int((blast_df["status"] == "Autoimmunity").sum())
+    print(f"\nPhase 4 summary: {n_safe} safe / {n_rejected} rejected for homology with the human proteome.")
 
 
 def filter_self_tolerant(
@@ -354,93 +357,92 @@ def filter_self_tolerant(
     db_path: str = Settings.BLAST_HUMAN_DB,
     identity_threshold: float = Settings.BLAST_IDENTITY_THRESHOLD,
 ) -> pd.DataFrame:
-    """Re-chequea tolerancia inmunologica sobre la secuencia FINAL de largo real (no la region padre de Fase 4).
+    """Recheck immunological tolerance over the FINAL sequence at its real length (not Phase 4's parent region).
 
-    Fase 4 corre BLASTp sobre las regiones fusionadas de Fase 3 (union B-cell,
-    hasta ``Settings.CONSTRUCT_BCELL_MAX_LENGTH`` aa post-recorte, o mas larga
-    antes de eso). ``Settings.BLAST_MIN_QUERY_COVERAGE`` (0.9 por defecto)
-    exige que un hit cubra al menos esa fraccion de la longitud del QUERY
-    COMPLETO para contar -- disenado para no rechazar peptidos cortos por un
-    fragmento minusculo identico por puro azar (ver ADR en
-    ``Settings.BLAST_MIN_QUERY_COVERAGE`` y ``_max_identity_by_query``).
+    Phase 4 runs BLASTp over the merged regions of Phase 3 (the B-cell union,
+    up to ``Settings.CONSTRUCT_BCELL_MAX_LENGTH`` aa after trimming, or longer
+    before that). ``Settings.BLAST_MIN_QUERY_COVERAGE`` (0.9 by default)
+    requires a hit to cover at least that fraction of the length of the WHOLE
+    QUERY to count -- designed so that short peptides are not rejected over a
+    minuscule fragment identical by pure chance (see the ADR in
+    ``Settings.BLAST_MIN_QUERY_COVERAGE`` and ``_max_identity_by_query``).
 
-    Efecto colateral no intencionado: un motivo corto (8-15 aa) casi identico
-    a una proteina humana, ENTERRADO dentro de una region B-cell fusionada
-    mas larga, tiene cobertura sobre el query completo muy por debajo de 0.9
-    (ej. 9 aa dentro de una region de 71 aa = 12.7% de cobertura) -- Fase 4
-    nunca lo detecta a esa escala. Pero exactamente esos motivos cortos son
-    las secuencias que TERMINAN en el constructo final: ``sequence_f5`` de
-    HTL (15-mero)/CTL (8-11 aa), o el candidato B-cell ya recortado/extendido
-    de Fase 7 (hasta 20 aa). Esta funcion vuelve a correr ``run_blastp_filter``
-    sobre esas secuencias FINALES, con la cobertura calculada sobre SU PROPIA
-    longitud (no la de la region padre) -- la misma logica de Fase 4, en la
-    escala en la que realmente importa.
+    Unintended side effect: a short motif (8-15 aa) almost identical to a
+    human protein and BURIED inside a longer merged B-cell region has coverage
+    over the whole query far below 0.9 (9 aa inside a 71 aa region = 12.7%
+    coverage, for instance) -- Phase 4 never detects it at that scale. Yet
+    those very short motifs are the sequences that END UP in the final
+    construct: the ``sequence_f5`` of HTL (a 15-mer) or CTL (8-11 aa), or the
+    already trimmed/extended B-cell candidate of Phase 7 (up to 20 aa). This
+    function runs ``run_blastp_filter`` again over those FINAL sequences, with
+    coverage computed over THEIR OWN length rather than the parent region's --
+    the same logic as Phase 4, at the scale where it really matters.
 
-    BUG REAL corregido (hallado verificando el input de Proyecto 3/
-    BoltzGen, no por sintoma en Project 1: ``max_pident``/``blast_task``/
-    ``blast_evalue`` nunca se mostraban en ningun reporte de Project 1, asi
-    que nadie habia notado esto): si ``df`` ya trae columnas ``max_pident``/
-    ``blast_task``/``blast_evalue`` de una fase anterior (Fase 4, calculadas
-    sobre la region PADRE mas ancha), esta funcion las recalculaba
-    internamente para la decision ``status``/de-superviviente pero
-    DESCARTABA el resultado fresco, dejando en ``df`` los valores viejos de
-    la region padre. Verificado con BLAST real contra el proteoma humano
-    (region padre de 40aa vs. su sub-ventana final de 20aa real): el valor
-    que quedaba en el candidato final era ``max_pident=0.0`` mientras que el
-    valor real de esa secuencia de 20aa (calculado, descartado) era
-    ``57.9%`` -- ambos por debajo del umbral (por eso el candidato
-    sobrevivia correctamente), pero la cifra mostrada era enganosamente mas
-    optimista que la real. Ahora ``max_pident``/``blast_task``/
-    ``blast_evalue`` se SOBREESCRIBEN con los valores frescos calculados
-    sobre la secuencia final antes de filtrar.
+    A REAL BUG, corrected (found while checking the input of Project
+    3/BoltzGen rather than from a symptom in Project 1:
+    ``max_pident``/``blast_task``/``blast_evalue`` were never shown in any
+    Project 1 report, so nobody had noticed): if ``df`` already carried
+    ``max_pident``/``blast_task``/``blast_evalue`` columns from an earlier
+    phase (Phase 4, computed over the wider PARENT region), this function
+    recomputed them internally for the ``status``/survivor decision but
+    DISCARDED the fresh result, leaving the old parent-region values in
+    ``df``. Verified with real BLAST against the human proteome (a 40 aa
+    parent region versus its real 20 aa final sub-window): the value left on
+    the final candidate was ``max_pident=0.0``, while the real value for that
+    20 aa sequence (computed, then discarded) was ``57.9%`` -- both below the
+    threshold, which is why the candidate correctly survived, but the figure
+    displayed was misleadingly more optimistic than the real one. Now
+    ``max_pident``/``blast_task``/``blast_evalue`` are OVERWRITTEN with the
+    fresh values computed over the final sequence before filtering.
 
     Args:
-        df: Candidatos ya filtrados/seleccionados por su fase de origen
-            (Fase 5 'Candidato Valido', Fase 5b idem, o Fase 7 top-N B-cell
-            ya recortado/extendido). Vacio -> se devuelve tal cual.
-        sequence_col: Nombre de la columna con la secuencia FINAL a
-            re-chequear (``'sequence_f5'`` para HTL/CTL, ``'sequence'`` para
+        df: Candidates already filtered/selected by their phase of origin
+            (Phase 5 'Valid Candidate', Phase 5b likewise, or Phase 7's top-N
+            B-cell already trimmed/extended). Empty -> returned unchanged.
+        sequence_col: Name of the column holding the FINAL sequence to
+            recheck (``'sequence_f5'`` for HTL/CTL, ``'sequence'`` for
             B-cell).
-        db_path/identity_threshold: Mismos parametros que ``run_blastp_filter``
-            (por defecto, la MISMA base de datos/umbral que Fase 4 -- un
-            candidato no deberia sobrevivir con un criterio mas laxo solo
-            porque llegue por un camino distinto del pipeline).
+        db_path/identity_threshold: The same parameters as
+            ``run_blastp_filter`` (by default the SAME database and threshold
+            as Phase 4 -- a candidate should not survive under a laxer
+            criterion merely because it arrived by a different route through
+            the pipeline).
 
     Returns:
-        Subconjunto de ``df`` cuyo ``sequence_col`` paso el chequeo
-        (``status == 'Segura'``), preservando todas sus columnas originales
-        y el orden de filas -- excepto ``max_pident``/``blast_task``/
-        ``blast_evalue``, si ya existian en ``df``, que se SOBREESCRIBEN con
-        los valores frescos calculados sobre la secuencia final (ver "BUG
-        REAL" arriba). Vacio si ``df`` esta vacio o ningun candidato
-        sobrevive.
+        The subset of ``df`` whose ``sequence_col`` passed the check
+        (``status == 'Safe'``), preserving all its original columns and row
+        order -- except ``max_pident``/``blast_task``/``blast_evalue``, which,
+        if they already existed in ``df``, are OVERWRITTEN with the fresh
+        values computed over the final sequence (see "A REAL BUG" above).
+        Empty if ``df`` is empty or no candidate survives.
     """
     if df.empty:
         return df
 
     probe = df[[sequence_col]].rename(columns={sequence_col: "sequence"})
     checked = run_blastp_filter(probe, db_path=db_path, identity_threshold=identity_threshold)
-    # 'checked' esta garantizado en el mismo orden posicional que 'df' (misma
-    # construccion de 'probe', y 'run_blastp_filter' preserva el orden de
-    # entrada via 'reset_index(drop=True)' -- ver su docstring/implementacion).
-    # Asignacion por '.values' (posicional, no por indice) es por tanto segura.
+    # 'checked' is guaranteed to be in the same positional order as 'df' (the
+    # same construction of 'probe', and 'run_blastp_filter' preserves the input
+    # order through 'reset_index(drop=True)' -- see its docstring and
+    # implementation). Assignment through '.values' (positional, not by index)
+    # is therefore safe.
     refreshed = df.copy()
     refreshed["blast_task"] = checked["blast_task"].values
     refreshed["blast_evalue"] = checked["blast_evalue"].values
     refreshed["max_pident"] = checked["max_pident"].values
-    survivors = refreshed[checked["status"].values == "Segura"].reset_index(drop=True)
+    survivors = refreshed[checked["status"].values == "Safe"].reset_index(drop=True)
 
     n_total = len(df)
     n_survivors = len(survivors)
     n_discarded = n_total - n_survivors
-    # SIEMPRE imprime, incluso con 0 descartados (mismo criterio que
-    # 'print_blast_report' de Fase 4): sin esto, "corrio y no encontro nada"
-    # y "no corrio" son indistinguibles en la consola -- confusion real
-    # confirmada corriendo GP120.fasta (Fase 5/MHC-II con 0 descartados no
-    # imprimia nada, parecia que la fase entera se hubiera saltado).
+    # ALWAYS prints, even with 0 discarded (the same criterion as Phase 4's
+    # 'print_blast_report'): without this, "it ran and found nothing" and "it
+    # did not run" are indistinguishable in the console -- a real confusion
+    # confirmed while running GP120.fasta (Phase 5/MHC-II with 0 discarded
+    # printed nothing, and the whole phase looked as if it had been skipped).
     detail = (
-        f"{n_discarded} descartado(s) por homologia humana no detectada a escala de la region padre de Fase 4"
-        if n_discarded else "ninguno descartado"
+        f"{n_discarded} discarded for human homology not detected at the scale of the Phase 4 parent region"
+        if n_discarded else "none discarded"
     )
-    print(f"[Fase 4-bis] Re-chequeo de autotolerancia a resolucion real: {n_survivors}/{n_total} candidato(s) sobreviven ({detail}).")
+    print(f"[Phase 4-bis] Self-tolerance re-check at real resolution: {n_survivors}/{n_total} candidate(s) survive ({detail}).")
     return survivors

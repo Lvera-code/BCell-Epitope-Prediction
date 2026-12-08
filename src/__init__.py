@@ -1,1 +1,1 @@
-"""SOTA-B-Epitope-Pipeline: cribado de alto rendimiento (HTS) de epítopos de células B."""
+"""SOTA-B-Epitope-Pipeline: high-throughput screening (HTS) of B-cell epitopes."""

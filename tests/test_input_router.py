@@ -1,7 +1,7 @@
-"""Tests del enrutador de input (src/utils/input_router.py).
+"""Tests of the input router (src/utils/input_router.py).
 
-Logica 100% pura (I/O local sobre archivos de texto minimos escritos por el
-propio test via tmp_path), sin subprocess ni binarios externos.
+Entirely pure logic (local I/O over minimal text files the test itself writes through
+tmp_path), without subprocess or external binaries.
 """
 
 import pytest
@@ -33,63 +33,63 @@ def _write(tmp_path, name, content):
     return p
 
 
-def test_fasta_correcto_por_extension_y_contenido(tmp_path):
+def test_fasta_right_by_extension_and_content(tmp_path):
     p = _write(tmp_path, "seq.fasta", FASTA_CONTENT)
     result = route_input(p)
     assert result.input_type == "fasta"
     assert result.path == p
 
 
-def test_pdb_correcto_por_extension_y_contenido(tmp_path):
+def test_pdb_right_by_extension_and_content(tmp_path):
     p = _write(tmp_path, "structure.pdb", PDB_CONTENT)
     result = route_input(p)
     assert result.input_type == "structure"
 
 
-def test_mmcif_correcto_por_extension_y_contenido(tmp_path):
+def test_mmcif_right_by_extension_and_content(tmp_path):
     p = _write(tmp_path, "structure.cif", MMCIF_CONTENT)
     result = route_input(p)
     assert result.input_type == "structure"
 
 
-def test_extension_incorrecta_pero_contenido_reconocible_fasta(tmp_path):
-    # Extension .txt (no reconocida), pero el contenido es FASTA valido.
+def test_wrong_extension_but_recognizable_fasta_content(tmp_path):
+    # A .txt extension (unrecognized), but the content is valid FASTA.
     p = _write(tmp_path, "seq.txt", FASTA_CONTENT)
     result = route_input(p)
     assert result.input_type == "fasta"
 
 
-def test_extension_incorrecta_pero_contenido_reconocible_estructura(tmp_path):
+def test_wrong_extension_but_recognizable_structure_content(tmp_path):
     p = _write(tmp_path, "structure.dat", PDB_CONTENT)
     result = route_input(p)
     assert result.input_type == "structure"
 
 
-def test_extension_y_contenido_en_conflicto_prioriza_contenido(tmp_path):
-    # Extension dice FASTA, contenido real es PDB: debe ganar el contenido.
+def test_extension_and_content_in_conflict_favour_the_content(tmp_path):
+    # The extension says FASTA, the real content is PDB: the content must win.
     p = _write(tmp_path, "mislabeled.fasta", PDB_CONTENT)
     result = route_input(p)
     assert result.input_type == "structure"
 
 
-def test_archivo_no_reconocible_lanza_input_routing_error(tmp_path):
-    p = _write(tmp_path, "mystery.dat", "esto no es ni FASTA ni una estructura\nlinea 2\n")
+def test_an_unrecognizable_file_raises_input_routing_error(tmp_path):
+    p = _write(tmp_path, "mystery.dat", "this is neither FASTA nor a structure\nline 2\n")
     with pytest.raises(InputRoutingError):
         route_input(p)
 
 
-def test_archivo_vacio_lanza_input_routing_error(tmp_path):
+def test_an_empty_file_raises_input_routing_error(tmp_path):
     p = _write(tmp_path, "empty.dat", "")
     with pytest.raises(InputRoutingError):
         route_input(p)
 
 
-def test_archivo_inexistente_lanza_file_not_found(tmp_path):
+def test_a_nonexistent_file_raises_file_not_found(tmp_path):
     with pytest.raises(FileNotFoundError):
         route_input(tmp_path / "no_existe.fasta")
 
 
-def test_route_inputs_preserva_orden(tmp_path):
+def test_route_inputs_preserves_the_order(tmp_path):
     p1 = _write(tmp_path, "a.fasta", FASTA_CONTENT)
     p2 = _write(tmp_path, "b.pdb", PDB_CONTENT)
 

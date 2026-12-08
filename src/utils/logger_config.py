@@ -15,14 +15,14 @@ BACKUP_COUNT: int = 3
 
 
 def setup_logger(name: str = "HTS_Pipeline") -> logging.Logger:
-    """Crea o recupera un logger formal con salida dual (consola + archivo rotativo).
+    """Create or retrieve a formal logger with dual output (console plus a rotating file).
 
     Args:
-        name: Nombre jerarquico del logger. Se recomienda usar ``__name__`` del
-            modulo invocante para que la columna de modulo en el log sea precisa.
+        name: The logger's hierarchical name. Using the calling module's
+            ``__name__`` is recommended, so the log's module column is accurate.
 
     Returns:
-        Instancia de ``logging.Logger`` configurada de forma idempotente.
+        A ``logging.Logger`` instance configured idempotently.
     """
     logger = logging.getLogger(name)
     if not logger.handlers:
@@ -32,9 +32,9 @@ def setup_logger(name: str = "HTS_Pipeline") -> logging.Logger:
             datefmt="%Y-%m-%d %H:%M:%S",
         )
 
-        # Consola: solo WARNING en adelante. Los mensajes INFO (comandos de
-        # subprocess ejecutados, detalle de cada fase) quedan solo en el
-        # archivo de log, para no saturar la salida normal del pipeline.
+        # Console: WARNING and above only. INFO messages (the subprocess
+        # commands run, the detail of each phase) stay in the log file alone, so
+        # as not to saturate the pipeline's normal output.
         console_handler = logging.StreamHandler()
         console_handler.setLevel(logging.WARNING)
         console_handler.setFormatter(formatter)
@@ -49,8 +49,8 @@ def setup_logger(name: str = "HTS_Pipeline") -> logging.Logger:
             logger.addHandler(file_handler)
         except OSError:
             logger.warning(
-                "No se pudo inicializar el archivo de log rotativo en '%s'. "
-                "Se continua solo con salida por consola.",
+                "The rotating log file at '%s' could not be initialized. "
+                "Execution carries on with console output only.",
                 LOG_FILE,
             )
 

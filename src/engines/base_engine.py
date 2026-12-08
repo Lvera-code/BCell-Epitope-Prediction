@@ -9,23 +9,23 @@ TOut = TypeVar("TOut")
 
 
 class BaseEngine(ABC, Generic[TIn, TOut]):
-    """Contrato minimo que debe cumplir cualquier motor de inferencia del pipeline.
+    """The minimum contract any inference engine of the pipeline must meet.
 
-    Cada fase del pipeline (antigenicidad, epitopos) implementa esta interfaz
-    para permitir composicion y sustitucion transparente de motores (patron
-    Strategy), sin acoplar el orquestador (``main.py``) a una implementacion
-    concreta.
+    Each phase of the pipeline (antigenicity, epitopes) implements this
+    interface to allow engines to be composed and substituted transparently
+    (the Strategy pattern), without coupling the orchestrator (``main.py``) to
+    a concrete implementation.
     """
 
     @abstractmethod
     def run(self, items: Sequence[TIn]) -> List[TOut]:
-        """Ejecuta inferencia sobre un lote de datos de entrada.
+        """Run inference over a batch of input data.
 
         Args:
-            items: Secuencia homogenea de elementos de entrada para este motor.
+            items: A homogeneous sequence of input items for this engine.
 
         Returns:
-            Lista de resultados, en el mismo orden logico que ``items`` salvo
-            que el motor documente explicitamente lo contrario.
+            A list of results, in the same logical order as ``items`` unless
+            the engine documents otherwise explicitly.
         """
         raise NotImplementedError

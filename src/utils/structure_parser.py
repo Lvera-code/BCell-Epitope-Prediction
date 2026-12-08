@@ -76,27 +76,27 @@ POSITION_MAPPING_COLUMNS = [
 
 @dataclass(frozen=True)
 class StructureRecord:
-    """Resultado de Fase 1.5 para un archivo de estructura de entrada.
+    """The result of Phase 1.5 for one input structure file.
 
     Attributes:
-        accession: Identificador derivado del nombre de archivo (``path.stem``),
-            mismo rol que el accession de un registro FASTA en el resto del
+        accession: Identifier derived from the file name (``path.stem``), with
+            the same role as a FASTA record's accession in the rest of the
             pipeline.
-        pdb_path: Ruta a la estructura original, sin modificar (puede tener
-            multiples cadenas).
-        chain_pdb_path: Ruta a un PDB derivado que contiene UNICAMENTE la
-            cadena elegida como referencia. Es lo que se le pasa a los
-            motores estructurales (DiscoTope-3.0/ScanNet, Fase 2): evita
-            cualquier ambiguedad de "que cadena corresponde a este CSV de
-            salida" cuando el PDB original tiene mas de una cadena (p. ej.
-            DiscoTope-3.0 emite un CSV distinto POR CADENA).
-        fasta_path: Ruta al FASTA canonico derivado (ATMSEQ de la cadena
-            elegida), ya escrito a disco.
-        chain_id: Nombre de la cadena elegida como referencia.
-        sequence: Secuencia ATMSEQ de esa cadena (1 caracter por residuo,
-            mismo orden que ``position_mapping``).
-        position_mapping: DataFrame con columnas
-            ``POSITION_MAPPING_COLUMNS`` (una fila por residuo).
+        pdb_path: Path to the original, unmodified structure (which may have
+            several chains).
+        chain_pdb_path: Path to a derived PDB holding ONLY the chain chosen as
+            the reference. This is what is passed to the structural engines
+            (DiscoTope-3.0/ScanNet, Phase 2): it avoids any ambiguity over
+            "which chain does this output CSV correspond to" when the original
+            PDB has more than one chain (DiscoTope-3.0, for instance, emits a
+            different CSV PER CHAIN).
+        fasta_path: Path to the derived canonical FASTA (the chosen chain's
+            ATMSEQ), already written to disk.
+        chain_id: Name of the chain chosen as the reference.
+        sequence: That chain's ATMSEQ sequence (one character per residue, in
+            the same order as ``position_mapping``).
+        position_mapping: A DataFrame with the columns
+            ``POSITION_MAPPING_COLUMNS`` (one row per residue).
     """
 
     accession: str
@@ -109,14 +109,14 @@ class StructureRecord:
 
 
 def _resolve_residue_letter(resname: str) -> str:
-    """Resuelve un nombre de residuo (codigo CCD de 3 letras) a su letra canonica.
+    """Resolve a residue name (a three-letter CCD code) to its canonical letter.
 
-    Usa ``gemmi.find_tabulated_residue`` (nunca ``None``: siempre devuelve un
-    ``ResidueInfo``, con ``one_letter_code`` en blanco si el nombre no se
-    reconoce). El codigo viene en mayuscula para residuos estandar y en
-    minuscula para residuos modificados con padre canonico conocido (p. ej.
-    MSE -> 'm'); se normaliza a mayuscula. Cualquier resultado que no sea una
-    unica letra alfabetica cae a 'X'.
+    It uses ``gemmi.find_tabulated_residue`` (never ``None``: it always
+    returns a ``ResidueInfo``, with a blank ``one_letter_code`` when the name
+    is not recognized). The code comes uppercase for standard residues and
+    lowercase for modified residues with a known canonical parent (MSE -> 'm',
+    for instance); it is normalized to uppercase. Any result that is not a
+    single alphabetic letter falls back to 'X'.
     """
     info = gemmi.find_tabulated_residue(resname)
     code = info.one_letter_code.strip().upper() if info is not None else ""
@@ -124,78 +124,78 @@ def _resolve_residue_letter(resname: str) -> str:
 
 
 def _select_chain(model: "gemmi.Model", strategy: str, explicit_chain_id: str) -> "gemmi.Chain":
-    """Elige la cadena de referencia segun ``strategy``, siempre logueando el motivo.
+    """Choose the reference chain according to ``strategy``, always logging the reason.
 
-    Solo se consideran cadenas con al menos 1 residuo en su polimero (via
-    ``Chain.get_polymer()``, que usa la entidad/conectividad resuelta por
-    gemmi para distinguir polipeptido de aguas/ligandos/iones): una cadena de
-    solo aguas o solo heteroatomos no es una candidata valida.
+    Only chains with at least one residue in their polymer are considered
+    (through ``Chain.get_polymer()``, which uses the entity and connectivity
+    gemmi resolved to tell a polypeptide from waters, ligands and ions): a
+    chain of waters alone or heteroatoms alone is not a valid candidate.
 
     Raises:
-        StructureParsingError: Si ninguna cadena tiene un polimero no vacio,
-            o si ``strategy == 'explicit'`` y ``explicit_chain_id`` esta vacio
-            o no existe / no es una cadena polimero valida.
+        StructureParsingError: If no chain has a non-empty polymer, or if
+            ``strategy == 'explicit'`` and ``explicit_chain_id`` is empty, does
+            not exist, or is not a valid polymer chain.
     """
     candidates = [(chain, chain.get_polymer()) for chain in model]
     candidates = [(chain, poly) for chain, poly in candidates if poly.length() > 0]
 
     if not candidates:
         raise StructureParsingError(
-            f"El modelo 1 de la estructura no tiene ninguna cadena con al menos un residuo de "
-            f"aminoacido valido en su polimero (cadenas encontradas: {[c.name for c in model]}, "
-            "todas vacias o compuestas solo por aguas/heteroatomos). No hay cadena de referencia "
-            "posible: revisa que el archivo contenga una cadena proteica real."
+            f"Model 1 of the structure has no chain with at least one valid amino acid "
+            f"residue in its polymer (chains found: {[c.name for c in model]}, all empty or "
+            "made only of waters/heteroatoms). No reference chain is possible: check that "
+            "the file holds a real protein chain."
         )
 
     if strategy == "explicit":
         if not explicit_chain_id:
             raise StructureParsingError(
                 "PDB_CHAIN_SELECTION_STRATEGY='explicit' requiere PDB_EXPLICIT_CHAIN_ID "
-                "configurado (no puede estar vacio)."
+                "configured (it cannot be empty)."
             )
         for chain, poly in candidates:
             if chain.name == explicit_chain_id:
                 logger.info(
-                    "Cadena '%s' elegida por estrategia 'explicit' (PDB_EXPLICIT_CHAIN_ID=%s), "
-                    "%d residuo(s) en el polimero.",
+                    "Chain '%s' chosen by the 'explicit' strategy (PDB_EXPLICIT_CHAIN_ID=%s), "
+                    "%d residue(s) in the polymer.",
                     chain.name, explicit_chain_id, poly.length(),
                 )
                 return chain
         raise StructureParsingError(
-            f"PDB_EXPLICIT_CHAIN_ID='{explicit_chain_id}' no coincide con ninguna cadena "
-            f"polimero valida (candidatas: {[c.name for c, _ in candidates]})."
+            f"PDB_EXPLICIT_CHAIN_ID='{explicit_chain_id}' does not match any valid polymer "
+            f"chain (candidates: {[c.name for c, _ in candidates]})."
         )
 
     if strategy != "longest":
         raise StructureParsingError(
-            f"PDB_CHAIN_SELECTION_STRATEGY='{strategy}' no reconocida (valores validos: "
+            f"PDB_CHAIN_SELECTION_STRATEGY='{strategy}' is not recognized (valid values: "
             "'longest', 'explicit')."
         )
 
     chosen_chain, chosen_poly = max(candidates, key=lambda item: item[1].length())
     others = ", ".join(f"{c.name}={p.length()}aa" for c, p in candidates if c.name != chosen_chain.name)
     logger.info(
-        "Cadena '%s' elegida por estrategia 'longest' (%d residuo(s) en el polimero)%s.",
+        "Chain '%s' chosen by the 'longest' strategy (%d residue(s) in the polymer)%s.",
         chosen_chain.name, chosen_poly.length(),
-        f"; otras candidatas: {others}" if others else " (unica cadena candidata)",
+        f"; other candidates: {others}" if others else " (the only candidate chain)",
     )
     return chosen_chain
 
 
 def _assign_label_seq_id(structure: "gemmi.Structure", chain: "gemmi.Chain") -> None:
-    """Asegura que los residuos de ``chain`` tengan ``label_seq`` (indice mmCIF canonico) asignado.
+    """Ensure the residues of ``chain`` have ``label_seq`` (the canonical mmCIF index) assigned.
 
-    ``Structure.assign_label_seq_id()`` deriva ``label_seq`` de
-    ``Entity.full_sequence`` (poblado por ``setup_entities()`` desde
-    SEQRES/``entity_poly_seq`` cuando el archivo de entrada los trae). Si el
-    archivo no trae esa cabecera, ``full_sequence`` queda vacio y
-    ``label_seq`` se queda en ``None`` para todos los residuos -- se
-    verifico este fallo real con un PDB sin SEQRES. El fallback rellena
-    ``full_sequence`` con los residuos realmente observados (mismo orden que
-    ``chain.get_polymer()``) antes de asignar, lo que declara la entidad
-    como "exactamente lo que se ve" y hace que ``label_seq`` termine
-    coincidiendo con la posicion secuencial 1..N (igual que ``fasta_position``)
-    en ese caso -- comportamiento correcto quando no hay huecos que declarar.
+    ``Structure.assign_label_seq_id()`` derives ``label_seq`` from
+    ``Entity.full_sequence`` (populated by ``setup_entities()`` from
+    SEQRES/``entity_poly_seq`` when the input file carries them). If the file
+    does not carry that header, ``full_sequence`` stays empty and
+    ``label_seq`` stays ``None`` for every residue -- this real failure was
+    verified with a PDB without SEQRES. The fallback fills ``full_sequence``
+    with the residues actually observed (in the same order as
+    ``chain.get_polymer()``) before assigning, which declares the entity as
+    "exactly what is seen" and makes ``label_seq`` end up matching the
+    sequential position 1..N (as ``fasta_position`` does) in that case -- the
+    correct behaviour when there are no gaps to declare.
     """
     poly = chain.get_polymer()
     if len(poly) == 0:
@@ -213,31 +213,31 @@ def parse_structure(
     chain_selection_strategy: str = Settings.PDB_CHAIN_SELECTION_STRATEGY,
     explicit_chain_id: str = Settings.PDB_EXPLICIT_CHAIN_ID,
 ) -> StructureRecord:
-    """Fase 1.5: parsea una estructura, extrae ATMSEQ de una cadena y persiste los artefactos.
+    """Phase 1.5: parse a structure, extract one chain's ATMSEQ and persist the artefacts.
 
     Args:
-        path: Ruta al archivo PDB o mmCIF de entrada (ya clasificado como
-            ``"structure"`` por ``src.utils.input_router``).
-        output_dir: Carpeta donde se escriben el FASTA derivado y la tabla de
-            mapeo de posiciones (mismo ``output_dir`` que usan las demas
-            fases, p. ej. ``outputs/``).
-        chain_selection_strategy: ``'longest'`` (default) o ``'explicit'``.
-        explicit_chain_id: ID de cadena a usar si la estrategia es
+        path: Path to the input PDB or mmCIF file (already classified as
+            ``"structure"`` by ``src.utils.input_router``).
+        output_dir: Directory in which the derived FASTA and the position
+            mapping table are written (the same ``output_dir`` the other
+            phases use, ``outputs/`` for instance).
+        chain_selection_strategy: ``'longest'`` (the default) or
+            ``'explicit'``.
+        explicit_chain_id: The chain ID to use if the strategy is
             ``'explicit'``.
 
     Returns:
-        :class:`StructureRecord` con la cadena elegida, su secuencia ATMSEQ y
-        el mapeo de posiciones, con los artefactos ya escritos en
+        A :class:`StructureRecord` with the chosen chain, its ATMSEQ sequence
+        and the position mapping, with the artefacts already written in
         ``output_dir``.
 
     Raises:
-        FileNotFoundError: Si ``path`` no existe.
-        StructureParsingError: Si el archivo no puede parsearse, o si no hay
-            ninguna cadena con un polimero de aminoacidos valido (ver
-            :func:`_select_chain`).
+        FileNotFoundError: If ``path`` does not exist.
+        StructureParsingError: If the file cannot be parsed, or if there is no
+            chain with a valid amino acid polymer (see :func:`_select_chain`).
     """
     if not path.is_file():
-        raise FileNotFoundError(f"No se encontro el archivo de estructura de entrada: {path}")
+        raise FileNotFoundError(f"The input structure file was not found: {path}")
 
     accession = path.stem
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -247,19 +247,19 @@ def parse_structure(
         structure.setup_entities()
     except (RuntimeError, ValueError) as exc:
         raise StructureParsingError(
-            f"No se pudo parsear '{path.name}' como PDB/mmCIF: {exc}. Verifica que el archivo "
-            "tenga sintaxis valida (registros ATOM/HEADER para PDB legado, o un bloque 'data_' "
-            "para mmCIF)."
+            f"'{path.name}' could not be parsed as PDB/mmCIF: {exc}. Check that the file "
+            "has valid syntax (ATOM/HEADER records for legacy PDB, or a 'data_' block "
+            "for mmCIF)."
         ) from exc
 
     if len(structure) == 0:
-        raise StructureParsingError(f"'{path.name}' no contiene ningun modelo (MODEL) parseable.")
+        raise StructureParsingError(f"'{path.name}' holds no parsable model (MODEL).")
 
     model = structure[0]
     if len(structure) > 1:
         logger.info(
-            "'%s' contiene %d modelos (probable estructura NMR/ensamble): se usa unicamente "
-            "el modelo 1.",
+            "'%s' holds %d models (probably an NMR structure/ensemble): only model 1 "
+            "is used.",
             path.name, len(structure),
         )
 
@@ -288,8 +288,8 @@ def parse_structure(
     n_unmapped = sum(1 for letter in letters if letter == "X")
     if n_unmapped:
         logger.warning(
-            "'%s' (cadena '%s'): %d/%d residuo(s) no se pudieron resolver a una letra canonica "
-            "via CCD, se reportan como 'X'.",
+            "'%s' (chain '%s'): %d/%d residue(s) could not be resolved to a canonical letter "
+            "through the CCD, they are reported as 'X'.",
             path.name, chain.name, n_unmapped, len(letters),
         )
 
@@ -311,7 +311,7 @@ def parse_structure(
     single_chain_structure.write_pdb(str(chain_pdb_path))
 
     logger.info(
-        "Fase 1.5 completa para '%s': accession='%s', cadena='%s', %d residuo(s) -> '%s' / '%s' / '%s'.",
+        "Phase 1.5 complete for '%s': accession='%s', chain='%s', %d residue(s) -> '%s' / '%s' / '%s'.",
         path.name, accession, chain.name, len(sequence), fasta_path, mapping_path, chain_pdb_path,
     )
 

@@ -4,107 +4,112 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Herramienta BepiPred-3.0 (Fase 2, ejecucion local): paquete de codigo fuente
-# con licencia academica de DTU Health Tech, descarga manual obligatoria (ver
-# README.md - Seccion de Instalacion). Incluye pesos de modelo (bp3/BP3Models)
-# y cache de encodings ESM-2: nunca debe subirse al repositorio.
+# The BepiPred-3.0 tool (Phase 2, local execution): a source package under a
+# DTU Health Tech academic licence, with a mandatory manual download (see
+# README.md, the Installation section). It includes model weights
+# (bp3/BP3Models) and a cache of ESM-2 encodings: it must never be pushed to
+# the repository.
 bepipred-3.0b.src/
 
-# Entorno virtual dedicado para las dependencias antiguas de BepiPred-3.0
-# (ver README.md - Seccion de Instalacion).
+# A dedicated virtual environment for BepiPred-3.0's old dependencies (see
+# README.md, the Installation section).
 .venv-bepipred/
 
-# Entorno conda dedicado para EpiDope (Fase 2, segundo motor de
-# antigenicidad, dependencias antiguas incompatibles con el resto del
-# pipeline: ver README.md - Seccion de Instalacion).
+# A dedicated conda environment for EpiDope (Phase 2, the second antigenicity
+# engine, whose old dependencies are incompatible with the rest of the
+# pipeline: see README.md, the Installation section).
 .conda-epidope/
 
-# Base de datos BLAST del proteoma humano (Fase 4): regenerable localmente
-# via 'makeblastdb' a partir de una descarga de UniProt (ver README.md -
-# Seccion de Instalacion). Binaria y pesada, no es codigo fuente.
+# The human proteome's BLAST database (Phase 4): regenerable locally through
+# 'makeblastdb' from a UniProt download (see README.md, the Installation
+# section). Binary and heavy, and not source code.
 reference_db/
 
-# Salida del pipeline (Fases 1-5): resultados regenerables de cada corrida
-# de pipeline.py. No es codigo fuente ni un artefacto versionable.
+# The pipeline's output (Phases 1-5): the regenerable results of each run of
+# pipeline.py. Neither source code nor a versionable artefact.
 outputs/
 
-# Fallback historico del motor de BepiPred si se invoca sin output_dir
-# explicito (ver Settings.BEPIPRED_OUTPUT_DIR). En uso normal, pipeline.py
-# siempre redirige esto dentro de outputs/, pero se deja por si acaso.
-produccion_resultados/
+# A historical fallback of the BepiPred engine when invoked without an
+# explicit output_dir (see Settings.BEPIPRED_OUTPUT_DIR). In normal use
+# pipeline.py always redirects this inside outputs/, but it is kept just in
+# case.
+production_results/
 
-# Herramienta NetMHCIIpan-4.3 (Fase 5, ejecucion local): paquete propietario
-# de DTU Health Tech con licencia academica, descarga manual obligatoria (ver
-# README.md - Seccion de Instalacion). Supera 1 GB con la carpeta data/
-# (pesos de red neuronal, pseudosecuencias) y su licencia prohibe la
-# redistribucion publica: nunca debe subirse al repositorio.
+# The NetMHCIIpan-4.3 tool (Phase 5, local execution): a proprietary DTU
+# Health Tech package under an academic licence, with a mandatory manual
+# download (see README.md, the Installation section). It exceeds 1 GB with the
+# data/ directory (neural network weights, pseudosequences) and its licence
+# forbids public redistribution: it must never be pushed to the repository.
 /netMHCIIpan-4.3/
 
-# Cualquier tarball residual en la raiz (descargas de paquetes con licencia
-# academica como BepiPred o NetMHCIIpan, nunca deben commitearse).
+# Any residual tarball at the root (downloads of packages under an academic
+# licence such as BepiPred or NetMHCIIpan, which must never be committed).
 *.tar.gz
 
-# Herramienta DiscoTope-3.0 (Fase 2, motor estructural 1/2, ejecucion local):
-# clon de github.com/Magnushhoie/DiscoTope-3.0, incluye pesos del ensemble
-# XGBoost propio (models/, descomprimido de models.zip). Regenerable via
-# 'git clone' (ver README.md - Seccion de Instalacion), nunca debe subirse.
+# The DiscoTope-3.0 tool (Phase 2, structural engine 1 of 2, local execution):
+# a clone of github.com/Magnushhoie/DiscoTope-3.0, which includes the weights
+# of its own XGBoost ensemble (models/, extracted from models.zip).
+# Regenerable through 'git clone' (see README.md, the Installation section),
+# and must never be pushed.
 DiscoTope-3.0/
 
-# Entorno virtual dedicado para las dependencias de DiscoTope-3.0.
+# A dedicated virtual environment for DiscoTope-3.0's dependencies.
 .venv-discotope/
 
-# Nota: el cache de pesos de ESM-IF1 (torch hub) vive FUERA del repo por
-# defecto (Settings.DISCOTOPE_WEIGHTS_CACHE_DIR = ~/.cache/..., no una ruta
-# relativa dentro del proyecto), asi que no necesita entrada aqui.
+# A note: the ESM-IF1 weight cache (torch hub) lives OUTSIDE the repo by
+# default (Settings.DISCOTOPE_WEIGHTS_CACHE_DIR = ~/.cache/..., not a path
+# relative to the project), so it needs no entry here.
 
-# Herramienta ScanNet (Fase 2, motor estructural 2/2, ejecucion local): clon
-# de github.com/jertubiana/ScanNet, incluye pesos pre-entrenados del modelo
-# de epitopos (models/). Regenerable via 'git clone' (ver README.md -
-# Seccion de Instalacion), nunca debe subirse.
+# The ScanNet tool (Phase 2, structural engine 2 of 2, local execution): a
+# clone of github.com/jertubiana/ScanNet, which includes the pretrained
+# weights of the epitope model (models/). Regenerable through 'git clone' (see
+# README.md, the Installation section), and must never be pushed.
 ScanNet/
 
-# Entorno virtual dedicado para las dependencias antiguas de ScanNet (Python
-# 3.6.12). En la practica se crea con conda, no con 'python3 -m venv' (ver
-# Settings.SCANNET_PYTHON_BIN); este patron cubre ambos casos si se usa
-# dentro de la raiz del proyecto.
+# A dedicated virtual environment for ScanNet's old dependencies (Python
+# 3.6.12). In practice it is created with conda rather than with 'python3 -m
+# venv' (see Settings.SCANNET_PYTHON_BIN); this pattern covers both cases when
+# it is used inside the project's root.
 .venv-scannet/
 
-# Herramienta StackGlyEmbed (N-glicosilacion, Camino 4): clon de
-# github.com/GaryChan-lab/StackGlyEmbed junto a su venv dedicado
-# (torch/xgboost/sklearn/transformers/tensorflow, ~9GB). Regenerable via
-# 'git clone' + venv (ver STATUS.md), nunca debe subirse. Tiene su propio
-# '.git' (repo anidado, como los demas 'scipion-chem-*' hermanos): git NO
-# permite des-ignorar un archivo dentro de un repo anidado con ningun
-# patron de '.gitignore' (se intento y no funciono, ver commit que agrega
-# 'src/engines/stackglyembed_predict_local.py') -- por eso el script de
-# integracion offline propio vive fuera de esta carpeta, en
-# 'src/engines/', y solo referencia esta carpeta por ruta absoluta
-# configurable (Settings.STACKGLYEMBED_*), igual que cualquier otro motor.
+# The StackGlyEmbed tool (N-glycosylation, Route 4): a clone of
+# github.com/GaryChan-lab/StackGlyEmbed alongside its dedicated venv
+# (torch/xgboost/sklearn/transformers/tensorflow, about 9 GB). Regenerable
+# through 'git clone' plus a venv (see STATUS.md), and must never be pushed. It
+# has a '.git' of its own (a nested repo, like the sibling 'scipion-chem-*'
+# ones): git does NOT allow un-ignoring a file inside a nested repo with any
+# '.gitignore' pattern (this was tried and did not work, see the commit adding
+# 'src/engines/stackglyembed_predict_local.py') -- which is why our own
+# offline integration script lives outside this directory, in 'src/engines/',
+# and references this directory by a configurable absolute path alone
+# (Settings.STACKGLYEMBED_*), as any other engine does.
 StackGlyEmbed/
 
-# Entorno virtual dedicado para ToxinPred2 (Fase 8a, toxicidad del
-# constructo). El propio paquete pip trae el modelo ONNX + binario blastp +
-# base de motivos MERCI embebidos, no requiere descarga aparte.
+# A dedicated virtual environment for ToxinPred2 (Phase 8a, the construct's
+# toxicity). The pip package itself ships the ONNX model plus a blastp binary
+# plus the MERCI motif database embedded, and requires no separate download.
 .venv-toxinpred2/
 
-# IApred (Fase 8b, antigenicidad intrinseca del constructo, reemplazo de
-# VaxiJen): clon de github.com/sebamiles/IApred, con su venv dedicado
-# (.venv-iapred/, adentro para no repetir el problema de repo anidado que
-# tuvo StackGlyEmbed -- IApred/ tiene su propio '.git'). Regenerable via
-# 'git clone' + venv (ver STATUS.md), nunca debe subirse.
+# IApred (Phase 8b, the construct's intrinsic antigenicity, a replacement for
+# VaxiJen): a clone of github.com/sebamiles/IApred, with its dedicated venv
+# (.venv-iapred/, inside it so as not to repeat the nested-repo problem
+# StackGlyEmbed had -- IApred/ has a '.git' of its own). Regenerable through
+# 'git clone' plus a venv (see STATUS.md), and must never be pushed.
 IApred/
 
-# SignalP-6.0 (Fase 8d, peptido senal del constructo): paquete propietario
-# de DTU Health Tech con licencia academica, descarga manual obligatoria
-# (~9.2GB de pesos, modo 'slow-sequential'). Nunca debe subirse.
+# SignalP-6.0 (Phase 8d, the construct's signal peptide): a proprietary DTU
+# Health Tech package under an academic licence, with a mandatory manual
+# download (about 9.2 GB of weights, 'slow-sequential' mode). It must never be
+# pushed.
 signalp-6.0/
 
-# Entorno virtual dedicado para SignalP-6.0 (Python 3.10 + torch 1.13,
-# separado de 'signalp-6.0/' que solo trae el paquete/pesos fuente).
+# A dedicated virtual environment for SignalP-6.0 (Python 3.10 plus torch
+# 1.13, kept apart from 'signalp-6.0/', which ships the source package and
+# weights alone).
 .venv-signalp/
 
-# NetMHCpan-4.2 (MHC-I, Fase 5b): paquete propietario de DTU Health Tech
-# con licencia academica, descarga manual obligatoria, movido aqui desde
-# /home/enzo/software/ por consistencia con el resto de instalaciones.
-# Nunca debe subirse.
+# NetMHCpan-4.2 (MHC-I, Phase 5b): a proprietary DTU Health Tech package under
+# an academic licence, with a mandatory manual download, moved here from a
+# system-wide install directory for consistency with the other tools. It must
+# never be pushed.
 netMHCpan-4.2/

@@ -75,7 +75,7 @@ from pathlib import Path  # noqa: E402
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
-from sklearn.preprocessing import PowerTransformer  # noqa: E402,F401 (necesario para des-picklear los power_transformer_*.sav)
+from sklearn.preprocessing import PowerTransformer  # noqa: E402,F401 (needed to unpickle the power_transformer_*.sav files)
 from tensorflow import keras  # noqa: E402
 from transformers import AutoTokenizer, EsmModel, T5EncoderModel, T5Tokenizer  # noqa: E402
 
@@ -89,7 +89,7 @@ _DEFAULT_T5_MODEL_PATH = str(
 
 
 def _get_model_with_global_embedding_as_outputs(model):
-    """Reconstruye el modelo de ProteinBERT para exponer la embedding global (ver README/extractFeatures.py original)."""
+    """Rebuild the ProteinBERT model to expose the global embedding (see the original README/extractFeatures.py)."""
     global_layers = [
         layer.output
         for layer in model.layers
@@ -106,7 +106,7 @@ def _get_proteinbert_representation(pretrained_model_generator, input_encoder, s
 
 
 def _get_esm2_embedding(tokenizer, model, seq: str) -> np.ndarray:
-    """Embedding ESM-2 por residuo (representaciones de la ultima capa, sin CLS/EOS)."""
+    """Per-residue ESM-2 embedding (last-layer representations, without CLS/EOS)."""
     chunks = [seq[i : i + 1024] for i in range(0, len(seq), 1024)]
     final = np.zeros((1, model.config.hidden_size))
     for chunk in chunks:
@@ -119,7 +119,7 @@ def _get_esm2_embedding(tokenizer, model, seq: str) -> np.ndarray:
 
 
 def _get_prott5_embedding(tokenizer, model, seq: str) -> np.ndarray:
-    """Embedding ProtT5 por residuo (mismo chunking de 8797 aa que el script original)."""
+    """Per-residue ProtT5 embedding (the same chunking of 8797 aa as the original script)."""
     chunks = [seq[i : i + 8797] for i in range(0, len(seq), 8797)]
     final = np.zeros((1, model.config.d_model))
     for chunk in chunks:
@@ -133,17 +133,17 @@ def _get_prott5_embedding(tokenizer, model, seq: str) -> np.ndarray:
 
 
 def extract_features(dataset_path: Path, output_dir: Path, t5_model_path: str, esm_model_name: str) -> Path:
-    """Genera ``features.csv`` (ProteinBERT + ESM-2 + ProtT5) para cada sitio de ``dataset.txt``."""
+    """Generate ``features.csv`` (ProteinBERT + ESM-2 + ProtT5) for each site of ``dataset.txt``."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    print("Cargando ProteinBERT (local, ~/proteinbert_models/default.pkl)...", flush=True)
+    print("Loading ProteinBERT (local, ~/proteinbert_models/default.pkl)...", flush=True)
     pretrained_model_generator, input_encoder = load_pretrained_model(download_model_dump_if_not_exists=False)
 
-    print(f"Cargando ESM-2 650M ({esm_model_name}, offline local)...", flush=True)
+    print(f"Loading ESM-2 650M ({esm_model_name}, local offline)...", flush=True)
     esm_tokenizer = AutoTokenizer.from_pretrained(esm_model_name)
     esm_model = EsmModel.from_pretrained(esm_model_name).eval()
 
-    print(f"Cargando ProtT5 ({t5_model_path}, offline local)...", flush=True)
+    print(f"Loading ProtT5 ({t5_model_path}, local offline)...", flush=True)
     t5_tokenizer = T5Tokenizer.from_pretrained(t5_model_path, do_lower_case=False)
     t5_model = T5EncoderModel.from_pretrained(t5_model_path).eval()
 
@@ -156,7 +156,7 @@ def extract_features(dataset_path: Path, output_dir: Path, t5_model_path: str, e
         positions = [int(p) for p in header[1:]]
         seq = lines[i + 1]
 
-        print(f"[{protein_id}] {len(positions)} sitio(s) candidato(s), {len(seq)} aa", flush=True)
+        print(f"[{protein_id}] {len(positions)} candidate site(s), {len(seq)} aa", flush=True)
         pb_full = _get_proteinbert_representation(pretrained_model_generator, input_encoder, seq)
         esm_full = _get_esm2_embedding(esm_tokenizer, esm_model, seq)
         t5_full = _get_prott5_embedding(t5_tokenizer, t5_model, seq)
@@ -196,7 +196,7 @@ def _base_layer_predictions(feature_x: np.ndarray, models_dir: Path) -> np.ndarr
 
 
 def predict(features_path: Path, output_dir: Path, models_dir: Path) -> Path:
-    """Aplica el stack de clasificadores (base layer + meta-SVM) ya entrenados, sin modificaciones."""
+    """Apply the already trained classifier stack (base layer plus meta-SVM), unmodified."""
     feature_x = np.loadtxt(features_path, delimiter=",")
     if feature_x.ndim == 1:
         feature_x = feature_x.reshape(1, -1)
@@ -219,17 +219,17 @@ def predict(features_path: Path, output_dir: Path, models_dir: Path) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", required=True, type=Path, help="dataset.txt (formato original StackGlyEmbed)")
-    parser.add_argument("--output-dir", required=True, type=Path, help="Carpeta donde escribir features.csv y predicted_values.csv")
+    parser.add_argument("--dataset", required=True, type=Path, help="dataset.txt (StackGlyEmbed's original format)")
+    parser.add_argument("--output-dir", required=True, type=Path, help="Directory where features.csv and predicted_values.csv are written")
     parser.add_argument("--models-dir", required=True, type=Path,
-                         help="Carpeta 'prediction/' del clon de StackGlyEmbed (power_transformer_*.sav + base_layer_pickle_files/)")
-    parser.add_argument("--t5-model-path", default=_DEFAULT_T5_MODEL_PATH, help="Ruta local a los pesos de ProtT5")
-    parser.add_argument("--esm-model-name", default=_DEFAULT_ESM_MODEL, help="ID de HF Hub del modelo ESM-2 (offline si ya esta cacheado)")
+                         help="The StackGlyEmbed clone's 'prediction/' folder (power_transformer_*.sav + base_layer_pickle_files/)")
+    parser.add_argument("--t5-model-path", default=_DEFAULT_T5_MODEL_PATH, help="Local path to the ProtT5 weights")
+    parser.add_argument("--esm-model-name", default=_DEFAULT_ESM_MODEL, help="HF Hub id of the ESM-2 model (offline if already cached)")
     args = parser.parse_args()
 
     features_path = extract_features(args.dataset, args.output_dir, args.t5_model_path, args.esm_model_name)
     predicted_path = predict(features_path, args.output_dir, args.models_dir)
-    print(f"-> Predicciones guardadas en: {predicted_path}")
+    print(f"-> Predictions saved to: {predicted_path}")
     return 0
 
 

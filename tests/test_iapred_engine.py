@@ -1,7 +1,7 @@
-"""Tests de la Fase 8b (src/engines/iapred_engine.py): validacion de formato de salida
-y propagacion de errores del subproceso. Mockea ``subprocess.run`` (mismo criterio que
-``test_algpred_engine.py``): IApred en si no tiene el bug de batch=1 que si tienen
-AlgPred2/ToxinPred2, asi que no hace falta probar ese caso aqui.
+"""Tests of Phase 8b (src/engines/iapred_engine.py): validation of the output format
+and propagation of subprocess errors. It mocks ``subprocess.run`` (the same criterion
+as ``test_algpred_engine.py``): IApred itself does not have the batch-of-1 bug
+AlgPred2/ToxinPred2 do, so there is no need to test that case here.
 """
 
 import subprocess
@@ -44,29 +44,29 @@ def test_sequences_vacio_no_invoca_subprocess(monkeypatch, tmp_path):
     assert called == []
 
 
-def test_secuencia_menor_a_20aa_no_rompe_y_devuelve_nan_no_string(monkeypatch, tmp_path):
-    # Bug real verificado empiricamente (IApred.py linea ~116): para
-    # secuencias de MENOS de 20 aa, IApred escribe el texto literal
-    # 'Sequence too short' en la columna de score (no un numero) y 'N/A' en
-    # la de categoria (que pandas ya lee como NaN, token de NA por defecto).
-    # Sin coercion, un consumidor que asuma 'iapred_score' siempre numerico
-    # (print_iapred_report formatea con ':.4f') revienta con TypeError.
+def test_a_sequence_under_20aa_does_not_break_and_returns_nan_not_a_string(monkeypatch, tmp_path):
+    # A real bug verified empirically (IApred.py, line about 116): for sequences
+    # of FEWER than 20 aa, IApred writes the literal text 'Sequence too short' in
+    # the score column (rather than a number) and 'N/A' in the category column
+    # (which pandas already reads as NaN, an NA token by default). Without the
+    # coercion, a consumer that assumes 'iapred_score' is always numeric
+    # (print_iapred_report formats with ':.4f') blows up with TypeError.
     rows = [
-        {"Header": "candidato_0", "Sequence_Length": 3, "Intrinsic_Antigenicity_Score": "Sequence too short", "Antigenicity_Category": "N/A"},
+        {"Header": "candidate_0", "Sequence_Length": 3, "Intrinsic_Antigenicity_Score": "Sequence too short", "Antigenicity_Category": "N/A"},
     ]
     monkeypatch.setattr(subprocess, "run", _mock_run_writing(rows))
 
     result = predict_intrinsic_antigenicity(["ACD"], tmp_path)
 
     assert pd.isna(result.iloc[0]["iapred_score"])
-    assert pd.api.types.is_float_dtype(result["iapred_score"])  # nunca deja un string mezclado en la columna
-    assert result.iloc[0]["iapred_categoria"] == "No evaluado (secuencia < 20 aa)"
+    assert pd.api.types.is_float_dtype(result["iapred_score"])  # it never leaves a string mixed into the column
+    assert result.iloc[0]["iapred_category"] == "Not evaluated (sequence < 20 aa)"
 
 
-def test_batch_mixto_corto_y_normal(monkeypatch, tmp_path):
+def test_a_mixed_batch_of_short_and_normal_sequences(monkeypatch, tmp_path):
     rows = [
-        {"Header": "candidato_0", "Sequence_Length": 3, "Intrinsic_Antigenicity_Score": "Sequence too short", "Antigenicity_Category": "N/A"},
-        {"Header": "candidato_1", "Sequence_Length": 30, "Intrinsic_Antigenicity_Score": -1.02, "Antigenicity_Category": "Low"},
+        {"Header": "candidate_0", "Sequence_Length": 3, "Intrinsic_Antigenicity_Score": "Sequence too short", "Antigenicity_Category": "N/A"},
+        {"Header": "candidate_1", "Sequence_Length": 30, "Intrinsic_Antigenicity_Score": -1.02, "Antigenicity_Category": "Low"},
     ]
     monkeypatch.setattr(subprocess, "run", _mock_run_writing(rows))
 
@@ -74,12 +74,12 @@ def test_batch_mixto_corto_y_normal(monkeypatch, tmp_path):
 
     assert pd.isna(result.iloc[0]["iapred_score"])
     assert result.iloc[1]["iapred_score"] == pytest.approx(-1.02)
-    assert result.iloc[1]["iapred_categoria"] == "Low"
+    assert result.iloc[1]["iapred_category"] == "Low"
 
 
 def test_batch_normal(monkeypatch, tmp_path):
     rows = [
-        {"Header": "candidato_0", "Sequence_Length": 4, "Intrinsic_Antigenicity_Score": 0.12, "Antigenicity_Category": "Moderate"},
+        {"Header": "candidate_0", "Sequence_Length": 4, "Intrinsic_Antigenicity_Score": 0.12, "Antigenicity_Category": "Moderate"},
     ]
     monkeypatch.setattr(subprocess, "run", _mock_run_writing(rows))
 
@@ -88,28 +88,28 @@ def test_batch_normal(monkeypatch, tmp_path):
     assert len(result) == 1
     assert result.iloc[0]["sequence"] == "AAAA"
     assert result.iloc[0]["iapred_score"] == 0.12
-    assert result.iloc[0]["iapred_categoria"] == "Moderate"
+    assert result.iloc[0]["iapred_category"] == "Moderate"
     assert (tmp_path / "x_iapred_raw.csv").is_file()
 
 
-def test_numero_de_filas_no_coincide_lanza_error(monkeypatch, tmp_path):
+def test_a_row_count_mismatch_raises_error(monkeypatch, tmp_path):
     rows = [
-        {"Header": "candidato_0", "Sequence_Length": 4, "Intrinsic_Antigenicity_Score": 0.12, "Antigenicity_Category": "Moderate"},
+        {"Header": "candidate_0", "Sequence_Length": 4, "Intrinsic_Antigenicity_Score": 0.12, "Antigenicity_Category": "Moderate"},
     ]
     monkeypatch.setattr(subprocess, "run", _mock_run_writing(rows))
 
-    with pytest.raises(EngineExecutionError, match="se esperaban 2"):
+    with pytest.raises(EngineExecutionError, match="2 were expected"):
         predict_intrinsic_antigenicity(["AAAA", "BBBB"], tmp_path)
 
 
-def test_csv_sin_columnas_esperadas_lanza_error(monkeypatch, tmp_path):
-    monkeypatch.setattr(subprocess, "run", _mock_run_writing([{"columna_rara": 1}]))
+def test_csv_without_the_expected_columns_raises_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(subprocess, "run", _mock_run_writing([{"odd_column": 1}]))
 
-    with pytest.raises(EngineExecutionError, match="formato del CSV"):
+    with pytest.raises(EngineExecutionError, match="CSV format of"):
         predict_intrinsic_antigenicity(["AAAA"], tmp_path)
 
 
-def test_exit_code_distinto_de_cero_propaga_engine_execution_error(monkeypatch, tmp_path):
+def test_a_nonzero_exit_code_propagates_engine_execution_error(monkeypatch, tmp_path):
     def _fake_run(cmd, **kwargs):
         raise subprocess.CalledProcessError(returncode=1, cmd=cmd, stderr="boom")
 
@@ -119,13 +119,13 @@ def test_exit_code_distinto_de_cero_propaga_engine_execution_error(monkeypatch, 
         predict_intrinsic_antigenicity(["AAAA"], tmp_path)
 
 
-def test_output_dir_relativo_se_resuelve_a_ruta_absoluta(monkeypatch, tmp_path):
-    # Regresion real (ver el mismo test en test_algpred_engine.py): el
-    # subprocess de IApred corre con 'cwd=Settings.IAPRED_HOME', asi que
-    # un 'output_dir' relativo se resolveria contra ESA carpeta, no la de
-    # pipeline.py, si no se resolviera a absoluto antes.
+def test_a_relative_output_dir_resolves_to_an_absolute_path(monkeypatch, tmp_path):
+    # A real regression (see the same test in test_algpred_engine.py): IApred's
+    # subprocess runs with 'cwd=Settings.IAPRED_HOME', so a relative 'output_dir'
+    # would resolve against THAT directory rather than pipeline.py's, were it not
+    # resolved to absolute first.
     monkeypatch.chdir(tmp_path)
-    rows = [{"Header": "candidato_0", "Sequence_Length": 4, "Intrinsic_Antigenicity_Score": 0.5, "Antigenicity_Category": "Low"}]
+    rows = [{"Header": "candidate_0", "Sequence_Length": 4, "Intrinsic_Antigenicity_Score": 0.5, "Antigenicity_Category": "Low"}]
     captured = {}
 
     def _fake_run(cmd, **kwargs):
@@ -142,7 +142,7 @@ def test_output_dir_relativo_se_resuelve_a_ruta_absoluta(monkeypatch, tmp_path):
     assert Path(out_arg).is_absolute()
 
 
-def test_carpeta_models_ausente_lanza_error_accionable(monkeypatch, tmp_path):
+def test_a_missing_models_folder_raises_an_actionable_error(monkeypatch, tmp_path):
     home = tmp_path / "IApred_sin_models"
     home.mkdir()
     (home / Settings.IAPRED_SCRIPT_NAME).write_text("fake")
@@ -152,12 +152,12 @@ def test_carpeta_models_ausente_lanza_error_accionable(monkeypatch, tmp_path):
         predict_intrinsic_antigenicity(["AAAA"], tmp_path)
 
 
-def test_print_report_no_revienta_con_score_nan():
-    # Regresion directa del bug: antes de la coercion a NaN, esta llamada
-    # reventaba con TypeError (f"{'Sequence too short':.4f}" no es valido).
+def test_print_report_does_not_blow_up_on_a_nan_score():
+    # A direct regression of the bug: before the coercion to NaN, this call blew
+    # up with TypeError (f"{'Sequence too short':.4f}" is not valid).
     from src.engines.iapred_engine import print_iapred_report
 
     df = pd.DataFrame([
-        {"sequence": "ACD", "iapred_score": float("nan"), "iapred_categoria": "No evaluado (secuencia < 20 aa)"},
+        {"sequence": "ACD", "iapred_score": float("nan"), "iapred_category": "Not evaluated (sequence < 20 aa)"},
     ])
-    print_iapred_report(df)  # no debe lanzar ninguna excepcion
+    print_iapred_report(df)  # it must not raise any exception

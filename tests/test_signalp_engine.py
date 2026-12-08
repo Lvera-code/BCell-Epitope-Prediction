@@ -1,6 +1,6 @@
-"""Tests de la Fase 8d (src/engines/signalp_engine.py): parseo de 'prediction_results.txt'
-(bug real verificado: 2 lineas de comentario '#', no 1 -- un 'skiprows' fijo leia la
-segunda como fila de datos) y propagacion de errores del subproceso.
+"""Tests of Phase 8d (src/engines/signalp_engine.py): parsing 'prediction_results.txt'
+(a real bug verified: two '#' comment lines, not one -- a fixed 'skiprows' read the
+second as a data row) and propagation of subprocess errors.
 """
 
 import subprocess
@@ -12,7 +12,7 @@ from src.config.settings import Settings
 from src.engines.signalp_engine import predict_signal_peptide
 from src.utils.exceptions import EngineExecutionError
 
-# Formato real verificado empiricamente (2 lineas de comentario, no 1).
+# The real format verified empirically (two comment lines, not one).
 _REAL_HEADER = (
     "# SignalP-6.0\tOrganism: Other\tTimestamp: 20260722123855\n"
     "# ID\tPrediction\tOTHER\tSP(Sec/SPI)\tLIPO(Sec/SPII)\tTAT(Tat/SPI)\tTATLIPO(Tat/SPII)\tPILIN(Sec/SPIII)\tCS Position\n"
@@ -57,10 +57,10 @@ def test_sequences_vacio_no_invoca_subprocess(monkeypatch, tmp_path):
     assert called == []
 
 
-def test_sin_peptido_senal_no_lee_la_segunda_linea_de_comentario_como_dato(monkeypatch, tmp_path):
-    # Regresion del bug real: con skiprows=1 fijo, esta fila se leia con
-    # 'Prediction' == 'Prediction' (texto de la 2da cabecera), no 'OTHER'.
-    line = "candidato_0\tOTHER\t1.000000\t0.000000\t0.000000\t0.000000\t0.000000\t0.000000\t"
+def test_without_a_signal_peptide_the_second_comment_line_is_not_read_as_data(monkeypatch, tmp_path):
+    # A regression of the real bug: with a fixed skiprows=1, this row was read with
+    # 'Prediction' == 'Prediction' (the second header's text) rather than 'OTHER'.
+    line = "candidate_0\tOTHER\t1.000000\t0.000000\t0.000000\t0.000000\t0.000000\t0.000000\t"
     monkeypatch.setattr(subprocess, "run", _mock_run_writing([line]))
 
     result = predict_signal_peptide(["MKTAYIAKQRQ"], tmp_path)
@@ -70,8 +70,8 @@ def test_sin_peptido_senal_no_lee_la_segunda_linea_de_comentario_como_dato(monke
     assert result.iloc[0]["signalp_prob_other"] == pytest.approx(1.0)
 
 
-def test_con_peptido_senal_detectado(monkeypatch, tmp_path):
-    line = "candidato_0\tSP\t0.000161\t0.999315\t0.000128\t0.000149\t0.000121\t0.000118\tCS pos: 24-25. Pr: 0.9771"
+def test_with_a_detected_signal_peptide(monkeypatch, tmp_path):
+    line = "candidate_0\tSP\t0.000161\t0.999315\t0.000128\t0.000149\t0.000121\t0.000118\tCS pos: 24-25. Pr: 0.9771"
     monkeypatch.setattr(subprocess, "run", _mock_run_writing([line]))
 
     result = predict_signal_peptide(["MALWMRLLPLL"], tmp_path)
@@ -81,15 +81,15 @@ def test_con_peptido_senal_detectado(monkeypatch, tmp_path):
     assert "CS pos" in result.iloc[0]["signalp_cs_position"]
 
 
-def test_numero_de_filas_no_coincide_lanza_error(monkeypatch, tmp_path):
-    line = "candidato_0\tOTHER\t1.000000\t0.000000\t0.000000\t0.000000\t0.000000\t0.000000\t"
+def test_a_row_count_mismatch_raises_error(monkeypatch, tmp_path):
+    line = "candidate_0\tOTHER\t1.000000\t0.000000\t0.000000\t0.000000\t0.000000\t0.000000\t"
     monkeypatch.setattr(subprocess, "run", _mock_run_writing([line]))
 
-    with pytest.raises(EngineExecutionError, match="se esperaban 2"):
+    with pytest.raises(EngineExecutionError, match="2 were expected"):
         predict_signal_peptide(["AAAA", "BBBB"], tmp_path)
 
 
-def test_exit_code_distinto_de_cero_propaga_engine_execution_error(monkeypatch, tmp_path):
+def test_a_nonzero_exit_code_propagates_engine_execution_error(monkeypatch, tmp_path):
     def _fake_run(cmd, **kwargs):
         raise subprocess.CalledProcessError(returncode=1, cmd=cmd, stderr="boom")
 
@@ -99,7 +99,7 @@ def test_exit_code_distinto_de_cero_propaga_engine_execution_error(monkeypatch, 
         predict_signal_peptide(["AAAA"], tmp_path)
 
 
-def test_pesos_ausentes_lanza_error_accionable(monkeypatch, tmp_path):
+def test_missing_weights_raise_an_actionable_error(monkeypatch, tmp_path):
     empty_model_dir = tmp_path / "sin_pesos"
     empty_model_dir.mkdir()
     monkeypatch.setattr(Settings, "SIGNALP_MODEL_DIR", str(empty_model_dir))

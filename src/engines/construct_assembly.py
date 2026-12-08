@@ -7,7 +7,7 @@ standard linkers of the multi-epitope vaccine design field into a single
 FASTA, together with a 100% traceable metadata table (which individual peptide
 contributed each stretch, in what order, which linker was used at each junction). The logic is
 ALMOST 100% pure (no subprocess): Phase 6b (``conservation_engine``,
-OPTIONAL, only if the user passed ``--panel-conservacion``) runs BLASTp
+OPTIONAL, only if the user passed ``--conservation-panel``) runs BLASTp
 BEFORE getting here and delivers ``conservation_df`` already computed, exactly
 like ``algpred_df``/``stackgly_df``. This invariant is what allows
 most of this module to be tested with synthetic DataFrames. The ONLY deliberate
@@ -47,7 +47,7 @@ Top-N selection per class (necessary in practice: a real run with
 GP120 gave 18 valid candidates in HTL/Phase 5 alone, too many for a
 manageable construct):
 
-* B-cell: from ``safe_df`` (Phase 4 'Segura'), ALL candidates enter the
+* B-cell: from ``safe_df`` (Phase 4 'Safe'), ALL candidates enter the
   ranking, including those marked 'Allergen' by AlgPred2 (Phase 4b).
   They used to be discarded here; this was reverted
   because that same AlgPred2 verdict turned out not to correspond with real
@@ -73,7 +73,7 @@ manageable construct):
   ``source_score_note`` of the final construct). A peptide WITHOUT any
   sequon in the Phase 4c report is annotated as ``glycosylated=False``
   (Phase 4c only produces rows for real sequons). The top-N is chosen
-  by the HIGHEST of its available ``'{motor}_score'`` values (BepiPred/EpiDope/
+  by the HIGHEST of its available ``'{engine}_score'`` values (BepiPred/EpiDope/
   DiscoTope/ScanNet, whichever exists for that row), without a prior filter
   by allergenicity or glycosylation. ``documented_region`` is also annotated
   (Phase 6c, IEDB): ``True`` if the candidate overlaps
@@ -81,9 +81,9 @@ manageable construct):
   studied pathogen, purely informative, just like
   ``conservation_pct``, it does NOT influence the ranking yet. It only applies to
   B-cell (not HTL/CTL, see the docstring of ``src.engines.iedb_engine``).
-* HTL/CTL: from the ``'Candidato Valido'`` entries of Phase 5/5b (``build_traceback_report``
+* HTL/CTL: from the ``'Valid Candidate'`` entries of Phase 5/5b (``build_traceback_report``
   already filters to those), ALL windows are kept regardless
-  of whether they overlap a 'Glicosilado' sequon from Phase 4c, the same reasoning
+  of whether they overlap a 'Glycosylated' sequon from Phase 4c, the same reasoning
   as B-cell above. ``_glycosylated_regions``/``_overlaps_glyco_region``
   (the same positional overlap mechanism that ``tmbed_engine`` uses
   to mask TM/signal in Phase 3b) now only ANNOTATE the
@@ -185,13 +185,13 @@ from src.engines.blast_engine import filter_self_tolerant
 from src.engines.stackglyembed_engine import predict_nglycosylation
 from src.utils.table_format import Column, print_fixed_width_table
 
-# Motores que producen score POR-RESIDUO cacheado en '{input_stem}_{motor}_raw.csv'
-# (mismo nombre de archivo que escribe '_cached_raw_scores'/'_cached_structural_raw_scores'
-# en pipeline.py) -- usado por '_trim_long_bcell_candidates' para encontrar la
-# sub-ventana de mayor score real dentro de una region B-cell fusionada
-# demasiado larga. Reusa las constantes ACCESSION_COLUMN/SCORE_COLUMN de cada
-# motor en vez de hardcodear nombres de columna, para no desincronizarse si un
-# motor renombra su columna de salida.
+# Engines that produce a PER-RESIDUE score cached in '{input_stem}_{motor}_raw.csv'
+# (the same file name '_cached_raw_scores'/'_cached_structural_raw_scores' write
+# in pipeline.py) -- used by '_trim_long_bcell_candidates' to find the
+# highest-scoring real sub-window inside an over-long merged B-cell region. It
+# reuses each engine's ACCESSION_COLUMN/SCORE_COLUMN constants rather than
+# hardcoding column names, so it does not fall out of step if an engine renames
+# its output column.
 _RAW_SCORE_ENGINES = {
     "bepipred": (bepipred_engine.ACCESSION_COLUMN, bepipred_engine.SCORE_COLUMN),
     "epidope": (epidope_engine.ACCESSION_COLUMN, epidope_engine.SCORE_COLUMN),
@@ -208,22 +208,22 @@ class _Block(NamedTuple):
 
 
 def _load_per_residue_scores(output_dir: Path, input_stem: str, accession: str) -> pd.DataFrame:
-    """Combina el score por-residuo de ``accession`` entre todos los motores con raw CSV cacheado.
+    """Combine the per-residue score of ``accession`` across every engine with a cached raw CSV.
 
-    Cada motor contribuye su score normalizado a percentil DENTRO de su
-    propia columna (mismo criterio anti-sesgo-de-escala que el ranking de
-    ``_select_bcell_candidates``), promediado entre motores disponibles.
-    Los CSV crudos ya estan cacheados por Fase 2 (``_cached_raw_scores``/
-    ``_cached_structural_raw_scores`` en ``pipeline.py``): esta funcion solo
-    los relee, no vuelve a correr ningun motor. La posicion (1-indexada) se
-    infiere del ORDEN de las filas dentro de cada ``accession`` -- los CSV
-    crudos de estos 4 motores no traen una columna de posicion explicita,
-    solo residuo en orden de secuencia.
+    Each engine contributes its score normalized to a percentile WITHIN its
+    own column (the same anti-scale-bias criterion as the ranking in
+    ``_select_bcell_candidates``), averaged across the available engines. The
+    raw CSVs are already cached by Phase 2
+    (``_cached_raw_scores``/``_cached_structural_raw_scores`` in
+    ``pipeline.py``): this function only re-reads them, it does not run any
+    engine again. The (1-indexed) position is inferred from the ORDER of the
+    rows within each ``accession`` -- the raw CSVs of these four engines carry
+    no explicit position column, only residues in sequence order.
 
     Returns:
-        DataFrame con columnas ``position``/``combined_score``, o vacio si
-        ningun motor tiene raw CSV cacheado para este ``input_stem`` (p. ej.
-        si Fase 2 aun no corrio, lo cual no deberia pasar en Fase 7).
+        A DataFrame with the columns ``position``/``combined_score``, or empty
+        if no engine has a cached raw CSV for this ``input_stem`` (if Phase 2
+        has not run yet, for instance, which should not happen in Phase 7).
     """
     per_engine_percentiles = []
     for engine_key, (accession_col, score_col) in _RAW_SCORE_ENGINES.items():
@@ -237,7 +237,7 @@ def _load_per_residue_scores(output_dir: Path, input_stem: str, accession: str) 
         if acc_rows.empty:
             continue
         percentile = acc_rows[score_col].rank(pct=True)
-        percentile.index = acc_rows.index + 1  # posicion 1-indexada
+        percentile.index = acc_rows.index + 1  # 1-indexed position
         per_engine_percentiles.append(percentile)
 
     if not per_engine_percentiles:
@@ -247,13 +247,13 @@ def _load_per_residue_scores(output_dir: Path, input_stem: str, accession: str) 
     return combined.rename("combined_score").rename_axis("position").reset_index()
 
 
-# Motores ESTRUCTURALES cuyo epitopo puede ser conformacional/discontinuo en
-# secuencia lineal (ver Seccion 3.2/discusion del paper): 'origen' contiene su
-# etiqueta corta cuando ese motor contribuyo a la region fusionada. threshold_fn
-# recibe la lista de scores crudos de la accession y devuelve el umbral de
-# produccion real usado en Fase 3 para ESA accession (fijo para DiscoTope-3.0;
-# adaptativo por percentil para ScanNet, igual que 'extract_epitopes').
-_STRUCTURAL_MOTORS = {
+# STRUCTURAL engines whose epitope may be conformational and discontinuous in
+# linear sequence (see Section 3.2 and the Discussion of the paper): 'origin'
+# holds their short label when that engine contributed to the merged region.
+# threshold_fn receives the accession's list of raw scores and returns the real
+# production threshold used in Phase 3 for THAT accession (fixed for
+# DiscoTope-3.0; adaptive by percentile for ScanNet, as in 'extract_epitopes').
+_STRUCTURAL_ENGINES = {
     "discotope": ("Dt", lambda scores: Settings.DISCOTOPE_THRESHOLD),
     "scannet": ("Sn", lambda scores: float(np.percentile(scores, Settings.SCANNET_THRESHOLD_PERCENTILE))),
 }
@@ -262,28 +262,28 @@ _STRUCTURAL_MOTORS = {
 def _annotate_conformational_coverage(
     selected: pd.DataFrame, output_dir: Path, input_stem: str,
 ) -> pd.DataFrame:
-    """Anota que fraccion del parche conformacional real quedo dentro de la ventana sintetizada.
+    """Annotate what fraction of the real conformational patch fell inside the synthesized window.
 
-    DiscoTope-3.0 y ScanNet puntuan epitopos conformacionales que pueden ser
-    discontinuos en secuencia lineal (Seccion 3.2). Colapsar esa senal a una
-    ventana contigua para producir un peptido sintetizable es una decision de
-    diseno deliberada (no una propiedad biologica real) -- esta funcion NO
-    cambia que se sintetiza, solo hace explicito cuanto del parche real quedo
-    fuera: para cada candidato cuyo 'origen' incluya 'Dt' y/o 'Sn', calcula
-    que porcentaje de los residuos que ESE motor puntuo por encima de su
-    propio umbral de produccion, EN TODA LA PROTEINA, cae dentro del rango
-    [start, end] finalmente sintetizado (post pad/trim). Si el candidato
-    combina ambos motores estructurales, se promedia la cobertura de cada
-    uno. Requiere el raw CSV de Fase 2 ya cacheado (misma fuente que
-    ``_load_per_residue_scores``); si no esta disponible, no anota nada para
-    ese motor en vez de fallar.
+    DiscoTope-3.0 and ScanNet score conformational epitopes that may be
+    discontinuous in linear sequence (Section 3.2). Collapsing that signal
+    into a contiguous window in order to produce a synthesizable peptide is a
+    deliberate design decision rather than a real biological property -- this
+    function does NOT change what is synthesized, it only makes explicit how
+    much of the real patch was left out: for each candidate whose 'origin'
+    includes 'Dt' and/or 'Sn', it computes what percentage of the residues
+    THAT engine scored above its own production threshold, ACROSS THE WHOLE
+    PROTEIN, falls inside the [start, end] range finally synthesized (after
+    padding/trimming). If the candidate combines both structural engines, the
+    coverage of each is averaged. It requires Phase 2's raw CSV to be cached
+    already (the same source as ``_load_per_residue_scores``); when that is
+    unavailable, it annotates nothing for that engine rather than failing.
     """
-    if selected.empty or "origen" not in selected.columns:
+    if selected.empty or "origin" not in selected.columns:
         return selected
     annotated = selected.copy()
     annotated["conformational_coverage_pct"] = pd.NA
 
-    for engine_key, (motor_label, threshold_fn) in _STRUCTURAL_MOTORS.items():
+    for engine_key, (engine_label, threshold_fn) in _STRUCTURAL_ENGINES.items():
         accession_col, score_col = _RAW_SCORE_ENGINES[engine_key]
         raw_path = output_dir / f"{input_stem}_{engine_key}_raw.csv"
         if not raw_path.is_file():
@@ -293,14 +293,14 @@ def _annotate_conformational_coverage(
             continue
 
         for idx, row in annotated.iterrows():
-            if motor_label not in str(row.get("origen", "")):
+            if engine_label not in str(row.get("origin", "")):
                 continue
             acc_rows = raw_df[raw_df[accession_col] == row["accession"]].reset_index(drop=True)
             if acc_rows.empty:
                 continue
             scores = acc_rows[score_col].tolist()
             threshold = threshold_fn(scores)
-            over_threshold_positions = [i + 1 for i, s in enumerate(scores) if s >= threshold]  # 1-indexado
+            over_threshold_positions = [i + 1 for i, s in enumerate(scores) if s >= threshold]  # 1-indexed
             if not over_threshold_positions:
                 continue
             inside = sum(1 for p in over_threshold_positions if row["start"] <= p <= row["end"])
@@ -312,17 +312,17 @@ def _annotate_conformational_coverage(
 
 
 def _best_subwindow(sequence: str, start: int, per_residue: pd.DataFrame, max_length: int) -> Tuple[str, int, int]:
-    """Recorta ``sequence`` (que arranca en la posicion absoluta ``start``) a ``max_length`` aa.
+    """Trim ``sequence`` (which starts at the absolute position ``start``) to ``max_length`` aa.
 
-    Desliza una ventana de ``max_length`` y elige la de mayor score
-    combinado (suma de ``per_residue['combined_score']`` dentro del rango).
-    Si ``per_residue`` esta vacio (ningun motor con raw cacheado para esa
-    ``accession`` -- no deberia ocurrir en uso normal), recorta centrado
-    como ultimo recurso en vez de fallar.
+    It slides a window of ``max_length`` and picks the one with the highest
+    combined score (the sum of ``per_residue['combined_score']`` inside the
+    range). If ``per_residue`` is empty (no engine with a cached raw CSV for
+    that ``accession`` -- which should not happen in normal use), it trims
+    centred as a last resort rather than failing.
 
     Returns:
-        Tupla ``(sub_secuencia, nuevo_start, nuevo_end)``, ambos 1-indexados
-        y absolutos (misma convencion que ``start``/``end`` de ``safe_df``).
+        The tuple ``(sub_sequence, new_start, new_end)``, both 1-indexed and
+        absolute (the same convention as ``start``/``end`` in ``safe_df``).
     """
     length = len(sequence)
     if length <= max_length:
@@ -344,20 +344,21 @@ def _best_subwindow(sequence: str, start: int, per_residue: pd.DataFrame, max_le
 
 
 def _load_native_residues(output_dir: Path, input_stem: str, accession: str) -> Optional[pd.Series]:
-    """Devuelve la secuencia nativa completa de ``accession`` (posicion 1-indexada -> residuo).
+    """Return the full native sequence of ``accession`` (1-indexed position -> residue).
 
-    Relee el primer raw CSV de Fase 2 disponible para esa ``accession`` --
-    misma fuente que ``_load_per_residue_scores``, no una copia independiente
-    (evita que padding y scoring se desincronicen si algun motor difiere en
-    que posiciones parseo, ver ADR de ``position_mapping`` en
-    ``consensus.py``). Sirve tanto para el camino FASTA (BepiPred/EpiDope)
-    como estructura (DiscoTope/ScanNet, cadena unica) -- los 4 raw CSV traen
-    una columna ``Residue`` con el aminoacido en cada posicion.
+    It re-reads the first available Phase 2 raw CSV for that ``accession`` --
+    the same source as ``_load_per_residue_scores`` rather than an independent
+    copy (which keeps padding and scoring from falling out of step should an
+    engine differ in which positions it parsed, see the ``position_mapping``
+    ADR in ``consensus.py``). It serves both the FASTA route
+    (BepiPred/EpiDope) and the structure route (DiscoTope/ScanNet, single
+    chain) -- all four raw CSVs carry a ``Residue`` column with the amino acid
+    at each position.
 
     Returns:
-        ``pd.Series`` indexada por posicion 1-indexada, o ``None`` si ningun
-        motor tiene raw CSV cacheado para esa accession (no deberia ocurrir
-        en uso normal).
+        A ``pd.Series`` indexed by 1-indexed position, or ``None`` if no
+        engine has a cached raw CSV for that accession (which should not
+        happen in normal use).
     """
     for engine_key, (accession_col, _) in _RAW_SCORE_ENGINES.items():
         raw_path = output_dir / f"{input_stem}_{engine_key}_raw.csv"
@@ -370,7 +371,7 @@ def _load_native_residues(output_dir: Path, input_stem: str, accession: str) -> 
         if acc_rows.empty:
             continue
         residues = acc_rows["Residue"].copy()
-        residues.index = acc_rows.index + 1  # posicion 1-indexada
+        residues.index = acc_rows.index + 1  # 1-indexed position
         return residues
     return None
 
@@ -378,32 +379,31 @@ def _load_native_residues(output_dir: Path, input_stem: str, accession: str) -> 
 def _pad_short_bcell_candidates(
     candidates: pd.DataFrame, output_dir: Path, input_stem: str, threshold: int, padding: int,
 ) -> pd.DataFrame:
-    """Extiende con residuos nativos flanqueantes cada candidato B-cell mas corto que ``threshold``.
+    """Extend with native flanking residues every B-cell candidate shorter than ``threshold``.
 
-    Ver la seccion "Flancos nativos..." del docstring del modulo para el
-    razonamiento completo (por que esto NO es lo mismo que ``sequence_f5``
-    en HTL/CTL). Resumen operativo:
+    See the "Native flanks..." section of the module docstring for the full
+    reasoning (why this is NOT the same as ``sequence_f5`` in HTL/CTL).
+    Operationally:
 
-    1. Para cada candidato con ``len(sequence) < threshold``, propone
-       extenderlo ``padding`` aa a cada lado usando la secuencia nativa real
-       (``_load_native_residues``), recortado a los limites de la proteina.
-    2. Re-chequea TODAS las propuestas de una sola vez con AlgPred2
-       (``predict_allergenicity``) y StackGlyEmbed (``predict_nglycosylation``)
-       -- unica excepcion de este modulo a "sin subprocess real", ver
-       docstring del modulo.
-    3. El padding SIEMPRE se aplica: el veredicto de
-       alergenicidad de la version extendida se anota en ``allergen``, igual
-       que la glicosilacion se anota en ``glycosylated`` -- ninguna de las
-       dos excluye nada en B-cell.
+    1. For each candidate with ``len(sequence) < threshold``, it proposes
+       extending it by ``padding`` aa on each side using the real native
+       sequence (``_load_native_residues``), clipped to the protein's bounds.
+    2. It rechecks ALL proposals in one go with AlgPred2
+       (``predict_allergenicity``) and StackGlyEmbed
+       (``predict_nglycosylation``) -- this module's only exception to "no
+       real subprocess", see the module docstring.
+    3. The padding is ALWAYS applied: the allergenicity verdict of the
+       extended version is annotated in ``allergen``, just as glycosylation is
+       annotated in ``glycosylated`` -- neither excludes anything in B-cell.
 
-    Candidatos ya en el borde de la proteina (``new_start == start`` y
-    ``new_end == end``, no hay hacia donde extender) se dejan sin tocar. Si
-    ``_load_native_residues`` no encuentra raw cacheado para una accession,
-    ese candidato tambien se deja sin tocar (mismo fallback conservador que
-    ``_trim_long_bcell_candidates``: preferir no tocar antes que fallar).
+    Candidates already at the protein's edge (``new_start == start`` and
+    ``new_end == end``, with nowhere to extend) are left untouched. If
+    ``_load_native_residues`` finds no cached raw CSV for an accession, that
+    candidate is also left untouched (the same conservative fallback as
+    ``_trim_long_bcell_candidates``: prefer not touching it to failing).
 
-    Anota ``flanked_from_length`` (largo original antes del padding, ``NaN``
-    si no se extendio) para trazabilidad en ``source_score_note``.
+    It annotates ``flanked_from_length`` (the original length before padding,
+    ``NaN`` if it was not extended) for traceability in ``source_score_note``.
     """
     if candidates.empty or output_dir is None or input_stem is None:
         return candidates
@@ -433,9 +433,9 @@ def _pad_short_bcell_candidates(
     proposal_seqs = sorted({seq for seq, _, _ in proposals.values()})
     algpred_check = predict_allergenicity(proposal_seqs, output_dir, filename_prefix=f"{input_stem}_bcell_flank_")
     glyco_check = predict_nglycosylation(proposal_seqs, output_dir, filename_prefix=f"{input_stem}_bcell_flank_")
-    allergen_seqs = set(algpred_check[algpred_check["algpred_veredicto"] == "Allergen"]["sequence"]) \
+    allergen_seqs = set(algpred_check[algpred_check["algpred_verdict"] == "Allergen"]["sequence"]) \
         if not algpred_check.empty else set()
-    glyco_risky_seqs = set(glyco_check[glyco_check["stackglyembed_veredicto"] == "Glicosilado"]["sequence"]) \
+    glyco_risky_seqs = set(glyco_check[glyco_check["stackglyembed_verdict"] == "Glycosylated"]["sequence"]) \
         if not glyco_check.empty else set()
 
     for idx, (new_seq, new_start, new_end) in proposals.items():
@@ -453,14 +453,14 @@ def _pad_short_bcell_candidates(
 def _trim_long_bcell_candidates(
     candidates: pd.DataFrame, output_dir: Path, input_stem: str, max_length: int,
 ) -> pd.DataFrame:
-    """Recorta cada candidato B-cell que supere ``max_length`` a su mejor sub-ventana (ver ``_best_subwindow``).
+    """Trim every B-cell candidate exceeding ``max_length`` to its best sub-window (see ``_best_subwindow``).
 
-    Solo se aplica a los candidatos YA SELECCIONADOS (top-N), no a todo
-    ``safe_df``: el ranking sigue siendo por la region fusionada completa
-    (``_select_bcell_candidates``), el recorte es puramente para la
-    secuencia que efectivamente entra al constructo. Anota
-    ``trimmed_from_length`` (largo original, ``NaN`` si no se recorto) para
-    trazabilidad en ``source_score_note``.
+    This applies only to the candidates ALREADY SELECTED (top N), not to the
+    whole of ``safe_df``: the ranking still runs on the complete merged region
+    (``_select_bcell_candidates``), and the trim is purely for the sequence
+    that actually enters the construct. It annotates ``trimmed_from_length``
+    (the original length, ``NaN`` if it was not trimmed) for traceability in
+    ``source_score_note``.
     """
     if candidates.empty:
         return candidates
@@ -490,29 +490,29 @@ def _select_bcell_candidates(
     blast_db: str = Settings.BLAST_HUMAN_DB,
     identity_threshold: float = Settings.BLAST_IDENTITY_THRESHOLD,
 ) -> pd.DataFrame:
-    """Anota ``safe_df`` con alergenicidad/glicosilacion/conservacion/region-documentada (sin excluir), rankea por consenso entre motores, top-N.
+    """Annotate ``safe_df`` with allergenicity/glycosylation/conservation/documented-region (without excluding), rank by consensus across engines, top N.
 
-    Ya no filtra por 'Non-Allergen' -- todos los
-    candidatos de ``safe_df`` entran al ranking, anotados con su veredicto
-    de AlgPred2 en la columna ``allergen`` (``True`` = 'Allergen'). Ver el
-    parrafo de alergenicidad en el docstring del modulo para el porque.
+    It no longer filters on 'Non-Allergen' -- every candidate in ``safe_df``
+    enters the ranking, annotated with its AlgPred2 verdict in the
+    ``allergen`` column (``True`` = 'Allergen'). See the allergenicity
+    paragraph of the module docstring for the reasoning.
 
-    El ranking usa el percentil de cada candidato DENTRO de la columna
-    ``{motor}_score`` a la que pertenece (``rank(pct=True)``), no el score
-    crudo: los motores no comparten escala (DiscoTope-3.0 es un score
-    calibrado que puede superar 1, mientras BepiPred/EpiDope/ScanNet son
-    probabilidades en [0,1]), asi que promediar/maximizar los valores crudos
-    sesgaba el ranking hacia el motor con el rango numerico mas grande, no
-    hacia el candidato mas fuerte. El promedio de percentiles (``mean``, no
-    ``max``) premia el CONSENSO entre motores: un candidato visto como fuerte
-    por varios motores le gana a uno que un solo motor ve como excepcional.
+    The ranking uses each candidate's percentile WITHIN the ``{engine}_score``
+    column it belongs to (``rank(pct=True)``) rather than the raw score: the
+    engines do not share a scale (DiscoTope-3.0 is a calibrated score that may
+    exceed 1, whereas BepiPred/EpiDope/ScanNet are probabilities in [0,1]), so
+    averaging or maximizing the raw values biased the ranking towards the
+    engine with the largest numeric range rather than towards the strongest
+    candidate. Averaging percentiles (``mean``, not ``max``) rewards CONSENSUS
+    across engines: a candidate seen as strong by several engines beats one
+    that a single engine sees as exceptional.
     """
     if safe_df.empty:
         return safe_df
 
-    allergen_seqs = set(algpred_df[algpred_df["algpred_veredicto"] == "Allergen"]["sequence"]) \
+    allergen_seqs = set(algpred_df[algpred_df["algpred_verdict"] == "Allergen"]["sequence"]) \
         if not algpred_df.empty else set()
-    glyco_risky_seqs = set(stackgly_df[stackgly_df["stackglyembed_veredicto"] == "Glicosilado"]["sequence"]) \
+    glyco_risky_seqs = set(stackgly_df[stackgly_df["stackglyembed_verdict"] == "Glycosylated"]["sequence"]) \
         if not stackgly_df.empty else set()
 
     candidates = safe_df.copy()
@@ -543,24 +543,26 @@ def _select_bcell_candidates(
         selected = _trim_long_bcell_candidates(
             selected, output_dir, input_stem, max_length or Settings.CONSTRUCT_BCELL_MAX_LENGTH
         )
-        # Cobertura del parche conformacional real (Dt/Sn) dentro de la ventana YA
-        # recortada/extendida -- debe ir DESPUES de pad/trim, sobre el rango
-        # [start, end] que efectivamente se sintetiza, no sobre la region fusionada
-        # original de Fase 3 (ver docstring de '_annotate_conformational_coverage').
+        # Coverage of the real conformational patch (Dt/Sn) inside the window
+        # ALREADY trimmed/extended -- this must come AFTER padding/trimming, over
+        # the [start, end] range that is actually synthesized, not over the
+        # original merged region of Phase 3 (see the docstring of
+        # '_annotate_conformational_coverage').
         selected = _annotate_conformational_coverage(selected, output_dir, input_stem)
-        # Re-chequeo de autotolerancia sobre la secuencia FINAL (ya recortada/extendida),
-        # DESPUES de pad/trim: ni la Fase 4 original (corrio sobre la region padre, potencialmente
-        # mas larga) ni el padding de flancos (solo re-chequea AlgPred2/StackGlyEmbed) cubren esto
-        # -- ver docstring de 'blast_engine.filter_self_tolerant'.
+        # Self-tolerance recheck over the FINAL sequence (already trimmed or
+        # extended), AFTER padding/trimming: neither the original Phase 4 (which
+        # ran over the parent region, potentially longer) nor the flank padding
+        # (which rechecks only AlgPred2/StackGlyEmbed) covers this -- see the
+        # docstring of 'blast_engine.filter_self_tolerant'.
         selected = filter_self_tolerant(selected, "sequence", db_path=blast_db, identity_threshold=identity_threshold)
     return selected
 
 
 def _dedupe_by_core(candidate_df: pd.DataFrame, sort_columns: List[Tuple[str, bool]]) -> pd.DataFrame:
-    """Colapsa filas con el mismo 'core_9aa', quedandose con la 'mejor' segun ``sort_columns``.
+    """Collapse rows sharing the same 'core_9aa', keeping the 'best' according to ``sort_columns``.
 
-    ``sort_columns``: lista de ``(columna, ascending)`` en orden de prioridad
-    (primera = criterio principal de desempate).
+    ``sort_columns``: a list of ``(column, ascending)`` in order of priority
+    (the first being the main tie-breaking criterion).
     """
     if candidate_df.empty:
         return candidate_df
@@ -571,22 +573,23 @@ def _dedupe_by_core(candidate_df: pd.DataFrame, sort_columns: List[Tuple[str, bo
 
 
 def _glycosylated_regions(safe_df: pd.DataFrame, stackgly_df: pd.DataFrame) -> pd.DataFrame:
-    """Traduce cada sequon 'Glicosilado' de Fase 4c a su posicion ABSOLUTA en la proteina completa.
+    """Translate each 'Glycosylated' sequon of Phase 4c to its ABSOLUTE position in the full protein.
 
-    ``stackgly_df['sequon_position']`` es 1-indexado pero LOCAL al peptido
-    'Segura' padre (ver ``stackglyembed_engine.print_glycosylation_report``),
-    no a la proteina completa -- para poder comparar contra el ``start``/``end``
-    (absolutos) de ``htl_df``/``ctl_df`` hay que sumarle el ``start`` de ese
-    peptido padre en ``safe_df``.
+    ``stackgly_df['sequon_position']`` is 1-indexed but LOCAL to the parent
+    'Safe' peptide (see
+    ``stackglyembed_engine.print_glycosylation_report``), not to the full
+    protein -- in order to compare it against the (absolute) ``start``/``end``
+    of ``htl_df``/``ctl_df``, that parent peptide's ``start`` in ``safe_df``
+    must be added to it.
 
     Returns:
-        DataFrame con columnas ``accession``/``start``/``end`` (1-indexado,
-        3 residuos del motivo N-X-[S/T]), una fila por sequon glicosilado.
-        Vacio si no hay ningun sequon 'Glicosilado'.
+        A DataFrame with the columns ``accession``/``start``/``end``
+        (1-indexed, the three residues of the N-X-[S/T] motif), one row per
+        glycosylated sequon. Empty if there is no 'Glycosylated' sequon at all.
     """
     if stackgly_df.empty or safe_df.empty:
         return pd.DataFrame(columns=["accession", "start", "end"])
-    glyco = stackgly_df[stackgly_df["stackglyembed_veredicto"] == "Glicosilado"]
+    glyco = stackgly_df[stackgly_df["stackglyembed_verdict"] == "Glycosylated"]
     if glyco.empty:
         return pd.DataFrame(columns=["accession", "start", "end"])
     parent = safe_df[["accession", "start", "sequence"]].rename(columns={"start": "parent_start"})
@@ -597,13 +600,13 @@ def _glycosylated_regions(safe_df: pd.DataFrame, stackgly_df: pd.DataFrame) -> p
 
 
 def _overlaps_any_region(row, regions: pd.DataFrame) -> bool:
-    """Indica si ``row`` (con ``accession``/``start``/``end``) solapa alguna fila de ``regions``.
+    """Report whether ``row`` (with ``accession``/``start``/``end``) overlaps any row of ``regions``.
 
-    Mismo mecanismo de solapamiento por posicion que
-    ``tmbed_engine.discard_overlapping_regions`` usa para enmascarar TM/senal
-    en Fase 3b, generalizado para cualquier conjunto de regiones nativas
-    (sequones glicosilados -- ver :func:`_overlaps_glyco_region` --, o
-    bloques ya seleccionados de otra clase -- ver
+    The same positional overlap mechanism
+    ``tmbed_engine.discard_overlapping_regions`` uses to mask TM/signal
+    regions in Phase 3b, generalized to any set of native regions
+    (glycosylated sequons -- see :func:`_overlaps_glyco_region` -- or blocks
+    already selected from another class -- see
     :func:`_deduplicate_cross_class`).
     """
     if regions.empty:
@@ -615,40 +618,39 @@ def _overlaps_any_region(row, regions: pd.DataFrame) -> bool:
 
 
 def _overlaps_glyco_region(row, glyco_regions: pd.DataFrame) -> bool:
-    """Indica si ``row`` (con ``accession``/``start``/``end``) solapa algun sequon glicosilado.
+    """Report whether ``row`` (with ``accession``/``start``/``end``) overlaps a glycosylated sequon.
 
-    Aplicado a nivel de candidato individual HTL/CTL (ver
-    :func:`_overlaps_any_region` para el mecanismo generico).
+    Applied at the level of the individual HTL/CTL candidate (see
+    :func:`_overlaps_any_region` for the generic mechanism).
     """
     return _overlaps_any_region(row, glyco_regions)
 
 
 def _deduplicate_cross_class(candidates: pd.DataFrame, already_selected: pd.DataFrame) -> pd.DataFrame:
-    """Excluye de ``candidates`` cualquier fila que solape (misma accession, mismo
-    rango nativo ``start``-``end``) un bloque YA seleccionado de una clase de
-    mayor prioridad en el orden de ensamblaje (B-cell -> HTL -> CTL).
+    """Exclude from ``candidates`` any row that overlaps (same accession, same
+    native ``start``-``end`` range) a block ALREADY selected from a
+    higher-priority class in the assembly order (B-cell -> HTL -> CTL).
 
-    Corrige una limitacion real encontrada en la validacion del sistema: la
-    deduplicacion de solapamientos anterior (``_dedupe_by_core``) operaba
-    solo DENTRO de cada clase, nunca entre clases distintas -- un mismo
-    tramo del antigeno nativo podia aparecer duplicado en el constructo
-    final, una vez como bloque B-cell y otra vez anidado dentro de una
-    ventana HTL o CTL (verificado en 9 de 17 estructuras del panel de
-    validacion, no solo en los 2 casos documentados originalmente). Se
-    aplica ANTES del corte ``top_n`` (no despues) para que, si un candidato
-    queda excluido por solapamiento, el siguiente mejor candidato no
-    solapante ocupe su lugar en vez de dejar la clase con menos de
-    ``top_n`` bloques.
+    This corrects a real limitation found during validation of the system: the
+    earlier overlap deduplication (``_dedupe_by_core``) operated only WITHIN
+    each class and never across classes -- one and the same stretch of the
+    native antigen could appear duplicated in the final construct, once as a
+    B-cell block and again nested inside an HTL or CTL window (observed in 9
+    of the 17 structures of the validation panel, not only in the two cases
+    documented originally). It is applied BEFORE the ``top_n`` cut (not after)
+    so that, when a candidate is excluded for overlapping, the next best
+    non-overlapping candidate takes its place instead of leaving the class
+    with fewer than ``top_n`` blocks.
 
     Args:
-        candidates: Candidatos de la clase actual (HTL o CTL), antes de
-            aplicar ``top_n``.
-        already_selected: Bloques YA seleccionados de clases de mayor
-            prioridad (p. ej. B-cell al filtrar HTL; B-cell + HTL al
-            filtrar CTL). Vacio -- no excluye nada.
+        candidates: Candidates of the current class (HTL or CTL), before
+            ``top_n`` is applied.
+        already_selected: Blocks ALREADY selected from higher-priority classes
+            (B-cell when filtering HTL; B-cell plus HTL when filtering CTL).
+            Empty -- nothing is excluded.
 
     Returns:
-        ``candidates`` sin las filas que solapan ``already_selected``.
+        ``candidates`` without the rows that overlap ``already_selected``.
     """
     if candidates.empty or already_selected.empty:
         return candidates
@@ -661,17 +663,18 @@ def _select_htl_candidates(
     conservation_map: Optional[Dict[str, float]] = None,
     exclude_overlapping: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
-    """Colapsa por 'core_9aa' (mejor promiscuidad/%Rank), anota glicosilacion/conservacion (sin excluir), top-N.
+    """Collapse by 'core_9aa' (best promiscuity/%Rank), annotate glycosylation/conservation (without excluding), top N.
 
-    Un glicano dentro del nucleo de 9 aa que se mete en el surco del MHC-II
-    podria en teoria interferir con la union, pero existen anticuerpos/celulas
-    T descritos que reconocen especificamente epitopos glicosilados (mismo
-    razonamiento que B-cell, ver docstring de modulo) -- ya no se descarta por
-    esto, solo se anota en la columna ``glycosylated`` para decision informada.
-    ``conservation_map`` (``sequence_f5`` -> ``conservation_pct``, de Fase 6b)
-    se mapea igual, ausente si no se paso ``--panel-conservacion``.
-    ``exclude_overlapping`` (bloques B-cell ya seleccionados) se aplica ANTES
-    del corte ``top_n``, ver :func:`_deduplicate_cross_class`.
+    A glycan inside the 9 aa core that enters the MHC-II groove could in
+    theory interfere with binding, but antibodies and T cells are described
+    that recognize glycosylated epitopes specifically (the same reasoning as
+    for B-cell, see the module docstring) -- nothing is discarded for this any
+    longer, it is merely annotated in the ``glycosylated`` column for informed
+    decisions. ``conservation_map`` (``sequence_f5`` -> ``conservation_pct``,
+    from Phase 6b) is mapped the same way, and is absent if
+    ``--conservation-panel`` was not passed. ``exclude_overlapping`` (B-cell
+    blocks already selected) is applied BEFORE the ``top_n`` cut, see
+    :func:`_deduplicate_cross_class`.
     """
     if htl_df.empty:
         return htl_df
@@ -681,7 +684,7 @@ def _select_htl_candidates(
         candidates["conservation_pct"] = candidates["sequence_f5"].map(conservation_map)
     if exclude_overlapping is not None:
         candidates = _deduplicate_cross_class(candidates, exclude_overlapping)
-    sort_columns = [("n_alelos_promiscuos", False), ("min_rank_el", True)]
+    sort_columns = [("n_alleles_promiscuous", False), ("min_rank_el", True)]
     deduped = _dedupe_by_core(candidates, sort_columns)
     deduped = deduped.sort_values(by=[c for c, _ in sort_columns], ascending=[a for _, a in sort_columns])
     return deduped.head(top_n)
@@ -692,12 +695,13 @@ def _select_ctl_candidates(
     conservation_map: Optional[Dict[str, float]] = None,
     exclude_overlapping: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
-    """Colapsa por 'core_9aa', anota glicosilacion/conservacion (sin excluir), prioriza NetCleave/promiscuidad/%Rank, top-N.
+    """Collapse by 'core_9aa', annotate glycosylation/conservation (without excluding), prioritize NetCleave/promiscuity/%Rank, top N.
 
-    Mismo criterio que ``_select_htl_candidates`` (ver ese docstring): ya no
-    se descarta por glicosilacion, solo se anota; mismo mapeo opcional de
-    conservacion, mismo mecanismo de ``exclude_overlapping`` ANTES del corte
-    ``top_n`` (aca, tipicamente bloques B-cell + HTL ya seleccionados).
+    The same criterion as ``_select_htl_candidates`` (see that docstring):
+    nothing is discarded for glycosylation any longer, only annotated; the
+    same optional conservation mapping; the same ``exclude_overlapping``
+    mechanism BEFORE the ``top_n`` cut (here, typically B-cell plus HTL blocks
+    already selected).
     """
     if ctl_df.empty:
         return ctl_df
@@ -707,7 +711,7 @@ def _select_ctl_candidates(
         candidates["conservation_pct"] = candidates["sequence_f5"].map(conservation_map)
     if exclude_overlapping is not None:
         candidates = _deduplicate_cross_class(candidates, exclude_overlapping)
-    sort_columns = [("netcleave_c_term_match", False), ("n_alelos_promiscuos", False), ("min_rank_el", True)]
+    sort_columns = [("netcleave_c_term_match", False), ("n_alleles_promiscuous", False), ("min_rank_el", True)]
     deduped = _dedupe_by_core(candidates, sort_columns)
     deduped = deduped.sort_values(by=[c for c, _ in sort_columns], ascending=[a for _, a in sort_columns])
     return deduped.head(top_n)
@@ -717,9 +721,9 @@ def _score_note(row, fields: List[str]) -> str:
     parts = []
     for field in fields:
         value = getattr(row, field, None)
-        # pd.isna() cubre tanto NaN de float (ej. 'trimmed_from_length', via
-        # Series.where) como pd.NA (ej. 'flanked_from_length') -- el chequeo
-        # anterior (isinstance(value, float)) solo filtraba el primero.
+        # pd.isna() covers both float NaN (from 'trimmed_from_length' through
+        # Series.where, say) and pd.NA (from 'flanked_from_length') -- the earlier
+        # check (isinstance(value, float)) caught only the first.
         if value is not None and not pd.isna(value):
             parts.append(f"{field}={value}")
     return ", ".join(parts)
@@ -743,76 +747,79 @@ def assemble_construct(
     blast_db: str = Settings.BLAST_HUMAN_DB,
     identity_threshold: float = Settings.BLAST_IDENTITY_THRESHOLD,
 ) -> Tuple[str, pd.DataFrame]:
-    """Selecciona candidatos top-N por clase y ensambla el constructo final.
+    """Select the top N candidates per class and assemble the final construct.
 
     Args:
-        safe_df: Salida de Fase 4 (``status == 'Segura'``).
-        algpred_df: Salida de Fase 4b (``predict_allergenicity``).
-        stackgly_df: Salida de Fase 4c (``predict_nglycosylation``).
-        htl_df: Salida de Fase 5 (``candidatos_finales.csv`` / ``build_traceback_report``).
-        ctl_df: Salida de Fase 5b (``candidatos_finales_mhc1.csv``, con anotacion NetCleave).
-        output_dir: Carpeta de ``outputs`` -- SOLO se usa para releer los
-            raw CSV por-residuo de Fase 2 y recortar candidatos B-cell que
-            excedan ``Settings.CONSTRUCT_BCELL_MAX_LENGTH`` (ver
-            ``_trim_long_bcell_candidates``). ``None`` desactiva el recorte
-            (compatibilidad con llamadas/tests que no lo necesitan).
-        input_stem: Nombre del archivo de entrada sin extension, para ubicar
-            esos mismos raw CSV (``{input_stem}_{motor}_raw.csv``).
-        top_n_per_class: Maximo de epitopos por clase (default ``Settings.CONSTRUCT_TOP_N_PER_CLASS``, 3).
-        bcell_max_length: Largo maximo de un candidato B-cell antes de
-            recortarse a su mejor sub-ventana (default
-            ``Settings.CONSTRUCT_BCELL_MAX_LENGTH``, 20). Sin efecto si
-            ``output_dir``/``input_stem`` son ``None`` (recorte desactivado).
-        bcell_flank_threshold: Largo por debajo del cual un candidato B-cell
-            se extiende con flancos nativos (default ``Settings.
-            CONSTRUCT_BCELL_FLANK_THRESHOLD``, 15). bcell_flank_padding:
-            cuantos aa nativos agregar a cada lado (default ``Settings.
-            CONSTRUCT_BCELL_FLANK_PADDING``, 3). Ver
-            ``_pad_short_bcell_candidates`` -- re-chequea la version
-            extendida con AlgPred2/StackGlyEmbed de verdad, unica excepcion
-            de este modulo a "sin subprocess". Sin efecto si
-            ``output_dir``/``input_stem`` son ``None``.
-        adjuvant_sequence: Secuencia de adjuvante opcional a anteponer en el
-            N-terminal (con linker rigido EAAAK). ``None`` por defecto -- ver
-            docstring del modulo, ningun adjuvante se elige automaticamente.
-        conservation_df: Salida OPCIONAL de Fase 6b (``conservation_engine``),
-            con columnas ``sequence``/``conservation_pct``. ``None`` por
-            defecto (el usuario no paso ``--panel-conservacion``) -- en ese
-            caso no se anota nada, mismo comportamiento que antes de este
-            parametro. Igual que ``glycosylated``, es puramente informativo
-            (visible en ``source_score_note``), NO influye en la seleccion
-            top-N: la decision de usarlo como criterio de ranking queda
-            pendiente de trabajo futuro.
-        iedb_df: Salida de Fase 6c (``iedb_engine``, siempre corre), con
-            columnas ``sequence``/``epitope_sequence``/... Anota
-            ``documented_region`` (bool) SOLO en candidatos B-cell -- IEDB
-            aca es especificamente ensayos de anticuerpo, no aplica al
-            mecanismo de HTL/CTL (ver docstring de ``iedb_engine``). Igual
-            que ``conservation_pct``, puramente informativo.
-        blast_db/identity_threshold: Mismos parametros que Fase 4, para el
-            re-chequeo de autotolerancia del candidato B-cell YA recortado/
-            extendido (``filter_self_tolerant``, aplicado DESPUES de
-            ``bcell_max_length``/``bcell_flank_*`` dentro de
-            ``_select_bcell_candidates``). A diferencia de esos otros
-            parametros, este SI puede excluir un candidato del top-N (no es
-            informativo): Fase 4 corrio sobre la region padre, potencialmente
-            mucho mas larga, asi que no cubre la secuencia final por si sola.
-            Sin efecto si ``output_dir``/``input_stem`` son ``None``.
+        safe_df: Output of Phase 4 (``status == 'Safe'``).
+        algpred_df: Output of Phase 4b (``predict_allergenicity``).
+        stackgly_df: Output of Phase 4c (``predict_nglycosylation``).
+        htl_df: Output of Phase 5 (``final_candidates.csv`` /
+            ``build_traceback_report``).
+        ctl_df: Output of Phase 5b (``final_candidates_mhc1.csv``, with the
+            NetCleave annotation).
+        output_dir: The ``outputs`` directory -- used ONLY to re-read Phase
+            2's per-residue raw CSVs and trim B-cell candidates exceeding
+            ``Settings.CONSTRUCT_BCELL_MAX_LENGTH`` (see
+            ``_trim_long_bcell_candidates``). ``None`` disables the trim (for
+            compatibility with callers and tests that do not need it).
+        input_stem: Name of the input file without its extension, used to
+            locate those same raw CSVs (``{input_stem}_{motor}_raw.csv``).
+        top_n_per_class: Maximum number of epitopes per class (default
+            ``Settings.CONSTRUCT_TOP_N_PER_CLASS``, 3).
+        bcell_max_length: Maximum length of a B-cell candidate before it is
+            trimmed to its best sub-window (default
+            ``Settings.CONSTRUCT_BCELL_MAX_LENGTH``, 20). Without effect if
+            ``output_dir``/``input_stem`` are ``None`` (trimming disabled).
+        bcell_flank_threshold: Length below which a B-cell candidate is
+            extended with native flanks (default
+            ``Settings.CONSTRUCT_BCELL_FLANK_THRESHOLD``, 15).
+            bcell_flank_padding: how many native aa to add on each side
+            (default ``Settings.CONSTRUCT_BCELL_FLANK_PADDING``, 3). See
+            ``_pad_short_bcell_candidates`` -- it rechecks the extended
+            version with AlgPred2/StackGlyEmbed for real, this module's only
+            exception to "no subprocess". Without effect if
+            ``output_dir``/``input_stem`` are ``None``.
+        adjuvant_sequence: Optional adjuvant sequence to prepend at the
+            N-terminus (with the rigid EAAAK linker). ``None`` by default --
+            see the module docstring, no adjuvant is chosen automatically.
+        conservation_df: OPTIONAL output of Phase 6b
+            (``conservation_engine``), with the columns
+            ``sequence``/``conservation_pct``. ``None`` by default (the user
+            did not pass ``--conservation-panel``) -- in that case nothing is
+            annotated, the same behaviour as before this parameter existed.
+            Like ``glycosylated`` it is purely informative (visible in
+            ``source_score_note``) and does NOT influence the top-N selection:
+            whether to use it as a ranking criterion is left to future work.
+        iedb_df: Output of Phase 6c (``iedb_engine``, which always runs), with
+            the columns ``sequence``/``epitope_sequence``/... It annotates
+            ``documented_region`` (bool) ONLY on B-cell candidates -- IEDB
+            here is specifically antibody assays, which do not apply to the
+            HTL/CTL mechanism (see the docstring of ``iedb_engine``). Like
+            ``conservation_pct``, purely informative.
+        blast_db/identity_threshold: The same parameters as Phase 4, for the
+            self-tolerance recheck of the B-cell candidate ALREADY
+            trimmed/extended (``filter_self_tolerant``, applied AFTER
+            ``bcell_max_length``/``bcell_flank_*`` inside
+            ``_select_bcell_candidates``). Unlike those other parameters, this
+            one CAN exclude a candidate from the top N (it is not
+            informative): Phase 4 ran over the parent region, potentially much
+            longer, so it does not cover the final sequence on its own.
+            Without effect if ``output_dir``/``input_stem`` are ``None``.
 
     Returns:
-        Tupla ``(construct_sequence, metadata_df)``: la secuencia del
-        constructo ensamblado (string), y un DataFrame con una fila por
-        SEGMENTO (epitopo o linker, en orden) con columnas ``block``,
-        ``sequence``, ``start``/``end`` (1-indexado, posicion en el
-        constructo final), ``source_accession``, ``source_start``,
-        ``source_end`` (``None`` para segmentos de linker/adjuvante) y
-        ``source_score_note`` (resumen legible de los scores que motivaron
-        la seleccion, vacio para linkers). Concatenar
-        ``metadata_df['sequence']`` en orden reconstruye ``construct_sequence``
-        exactamente.
+        The tuple ``(construct_sequence, metadata_df)``: the assembled
+        construct's sequence (a string), and a DataFrame with one row per
+        SEGMENT (epitope or linker, in order) holding the columns ``block``,
+        ``sequence``, ``start``/``end`` (1-indexed, the position in the final
+        construct), ``source_accession``, ``source_start``, ``source_end``
+        (``None`` for linker and adjuvant segments) and ``source_score_note``
+        (a readable summary of the scores behind the selection, empty for
+        linkers). Concatenating ``metadata_df['sequence']`` in order
+        reconstructs ``construct_sequence`` exactly.
 
-        Si las 3 clases quedan vacias tras la seleccion, devuelve
-        ``("", DataFrame vacio)`` -- no hay ningun candidato con el cual ensamblar nada.
+        If all three classes come out empty after selection, it returns
+        ``("", empty DataFrame)`` -- there is no candidate with which to
+        assemble anything.
     """
     top_n = top_n_per_class if top_n_per_class is not None else Settings.CONSTRUCT_TOP_N_PER_CLASS
     conservation_map = (
@@ -830,10 +837,10 @@ def assemble_construct(
         flank_threshold=bcell_flank_threshold, flank_padding=bcell_flank_padding,
         blast_db=blast_db, identity_threshold=identity_threshold,
     )
-    # Deduplicacion cross-clase (ver _deduplicate_cross_class): un candidato
-    # HTL/CTL que solape un bloque YA seleccionado de mayor prioridad
-    # (B-cell -> HTL -> CTL) se excluye ANTES del corte top_n, para que el
-    # siguiente mejor candidato no solapante ocupe su lugar.
+    # Cross-class deduplication (see _deduplicate_cross_class): an HTL/CTL
+    # candidate overlapping a block ALREADY selected from a higher-priority
+    # class (B-cell -> HTL -> CTL) is excluded BEFORE the top_n cut, so that
+    # the next best non-overlapping candidate takes its place.
     htl_selected = _select_htl_candidates(
         htl_df, glyco_regions, top_n, conservation_map, exclude_overlapping=bcell_selected,
     )
@@ -888,7 +895,7 @@ def assemble_construct(
 
     if adjuvant_sequence:
         _add("Adjuvante", adjuvant_sequence)
-        _add("Linker", Settings.CONSTRUCT_LINKER_ADJUVANTE)
+        _add("Linker", Settings.CONSTRUCT_LINKER_ADJUVANT)
 
     bcell_score_fields = [
         "bepipred_score", "epidope_score", "discotope_score", "scannet_score",
@@ -896,7 +903,7 @@ def assemble_construct(
         "trimmed_from_length", "flanked_from_length", "conformational_coverage_pct",
     ]
     htl_ctl_score_fields = [
-        "n_alelos_promiscuos", "n_alelos_evaluados", "population_coverage_pct",
+        "n_alleles_promiscuous", "n_alleles_evaluated", "population_coverage_pct",
         "min_rank_el", "glycosylated", "conservation_pct",
     ]
 
@@ -910,7 +917,7 @@ def assemble_construct(
             if i < len(block.rows) - 1:
                 _add(f"Linker (intra-{block.label})", block.intra_linker)
         if block_idx < len(blocks) - 1:
-            _add("Linker (inter-bloque)", Settings.CONSTRUCT_LINKER_INTERBLOQUE)
+            _add("Linker (inter-block)", Settings.CONSTRUCT_LINKER_INTERBLOCK)
 
     construct_sequence = "".join(s["sequence"] for s in segments)
     metadata_df = pd.DataFrame(segments)
@@ -918,53 +925,54 @@ def assemble_construct(
 
 
 def print_construct_breakdown(metadata_df: pd.DataFrame) -> None:
-    """Imprime el constructo desglosado: Bloque/Start/End/Origen, un segmento por fila, en orden.
+    """Print the construct broken down: Block/Start/End/Origin, one segment per row, in order.
 
-    Analogo al resto de tablas de desglose del pipeline (ver
-    ``algpred_engine.print_allergenicity_report``): la consola solo mostraba
-    antes la secuencia concatenada del constructo completo, sin ver de que
-    peptidos/linkers individuales esta hecho ni de donde salio cada uno. La
-    secuencia de cada segmento se ve coloreada en ``print_construct_colored``
-    (linkers en rojo), no repetida acá como texto plano -- esta tabla es
-    solo la trazabilidad (posicion + origen); el detalle completo (score que
-    motivo la seleccion, posicion en la proteina de origen) sigue persistido
-    en ``constructo_metadata.csv``.
+    Analogous to the pipeline's other breakdown tables (see
+    ``algpred_engine.print_allergenicity_report``): the console previously
+    showed only the concatenated sequence of the whole construct, without
+    showing which individual peptides and linkers it is made of or where each
+    came from. Each segment's sequence is shown in colour by
+    ``print_construct_colored`` (linkers in red) rather than repeated here as
+    plain text -- this table is the traceability alone (position plus origin);
+    the full detail (the score behind the selection, the position in the
+    protein of origin) remains persisted in ``constructo_metadata.csv``.
     """
     if metadata_df.empty:
         return
 
-    def _origen(r) -> str:
+    def _origin(r) -> str:
         return r.source_accession if pd.notna(r.source_accession) else "-"
 
     columns = [
-        Column("Bloque", lambda r: r.block, 22, "<"),
+        Column("Block", lambda r: r.block, 22, "<"),
         Column("Start", lambda r: str(r.start), 6, ">"),
         Column("End", lambda r: str(r.end), 6, ">"),
-        # prefix="  ": "End" es right-aligned, sin este separador explicito
-        # quedaria pegada a "Origen" (mismo caso que tmbed_engine.py/signalp_engine.py).
-        Column("Origen", _origen, 0, "<", prefix="  "),
+        # prefix="  ": "End" is right-aligned, and without this explicit
+        # separator it would sit flush against "Origin" (the same case as
+        # tmbed_engine.py/signalp_engine.py).
+        Column("Origin", _origin, 0, "<", prefix="  "),
     ]
     print_fixed_width_table(metadata_df.itertuples(index=False), columns)
 
 
-# Amarillo/negrita para los linkers dentro del constructo impreso -- MISMO
-# color que el nucleo MHC (netmhciipan_engine.py) y el sequon
-# (stackglyembed_engine.py), para mantener un unico codigo de resaltado
-# consistente en todo el pipeline.
+# Yellow and bold for the linkers inside the printed construct -- the SAME
+# colour as the MHC core (netmhciipan_engine.py) and the sequon
+# (stackglyembed_engine.py), so a single consistent highlighting scheme holds
+# across the whole pipeline.
 _LINKER_ANSI_START = "\033[1;33m"
 _LINKER_ANSI_END = "\033[0m"
 
 
 def print_construct_colored(metadata_df: pd.DataFrame) -> None:
-    """Imprime la secuencia completa del constructo con los linkers en amarillo.
+    """Print the construct's full sequence with the linkers in yellow.
 
-    Complementa ``print_construct_breakdown`` (da start/end/origen por
-    segmento pero no la secuencia): acá se ve el constructo entero tal cual
-    queda en el FASTA, con cada tramo de linker coloreado para diferenciarlo
-    a simple vista de los tramos de epitopo real. No es una tabla de ancho
-    fijo -- es una sola linea concatenada, asi que no aplica el problema de
-    alineado de ``table_format.Column`` (los codigos ANSI solo importan para
-    ``len()`` cuando hay padding de columna de por medio).
+    This complements ``print_construct_breakdown`` (which gives start, end and
+    origin per segment but not the sequence): here the whole construct is seen
+    as it stands in the FASTA, with each linker stretch coloured so it can be
+    told apart at a glance from the real epitope stretches. It is not a
+    fixed-width table -- it is a single concatenated line, so
+    ``table_format.Column``'s alignment problem does not arise (ANSI codes
+    only matter for ``len()`` when column padding is involved).
     """
     if metadata_df.empty:
         return
@@ -976,16 +984,16 @@ def print_construct_colored(metadata_df: pd.DataFrame) -> None:
 
 
 def print_multi_accession_warning(metadata_df: pd.DataFrame) -> None:
-    """Advierte si el constructo se armo con candidatos de mas de un accession distinto.
+    """Warn if the construct was assembled from candidates of more than one accession.
 
-    Chequeo simple por CANTIDAD de accessions distintos, sin evaluar similitud
-    de secuencia entre ellos -- no distingue "cepas relacionadas del mismo
-    patogeno" (ej. distintas cepas de VIH, resultado esperado y correcto) de
-    "antigenos sin relacion" (ej. mezclar dos patogenos distintos en un mismo
-    FASTA de entrada). Queda a criterio de quien lee la advertencia: revisar
-    la columna 'Origen' de ``print_construct_breakdown`` para decidir si el
-    resultado tiene sentido biologico.
+    A simple check on the NUMBER of distinct accessions, without assessing
+    sequence similarity between them -- it does not tell "related strains of
+    the same pathogen" (different HIV strains, say, an expected and correct
+    result) from "unrelated antigens" (mixing two different pathogens in one
+    input FASTA). That is left to whoever reads the warning: review the
+    'Origin' column of ``print_construct_breakdown`` to decide whether the
+    result makes biological sense.
     """
     accessions = metadata_df["source_accession"].dropna().unique()
     if len(accessions) > 1:
-        print(f"\n[AVISO] Constructo realizado a partir de diferentes accessions: {', '.join(sorted(accessions))}")
+        print(f"\n[WARNING] Construct built out of different accessions: {', '.join(sorted(accessions))}")

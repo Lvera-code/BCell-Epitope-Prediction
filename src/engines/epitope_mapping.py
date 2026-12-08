@@ -22,8 +22,8 @@ def resolve_residue_column(df: pd.DataFrame, candidates: Sequence[str]) -> Optio
         if candidate in df.columns:
             return candidate
     logger.warning(
-        "No se encontro ninguna columna de residuo entre %s. Columnas disponibles: %s. "
-        "Las regiones de epitopo se reportaran sin secuencia de aminoacidos.",
+        "No residue column was found among %s. Available columns: %s. "
+        "Epitope regions will be reported with no amino acid sequence.",
         candidates,
         list(df.columns),
     )
@@ -33,16 +33,16 @@ def resolve_residue_column(df: pd.DataFrame, candidates: Sequence[str]) -> Optio
 def find_valid_windows(
     scores: List[float], threshold: float, window_size: int, max_gap_residues: int
 ) -> List[Tuple[int, int]]:
-    """Desliza una ventana de ``window_size`` (paso=1) y devuelve los rangos validos.
+    """Slide a window of ``window_size`` (step 1) and return the valid ranges.
 
-    Una ventana ``[i, i + window_size - 1]`` (0-indexada, inclusive) es valida
-    si, a la vez: (a) a lo sumo ``max_gap_residues`` de sus residuos tienen un
-    score individual por debajo de ``threshold``, y (b) el score medio de la
-    ventana completa es ``>= threshold``.
+    A window ``[i, i + window_size - 1]`` (0-indexed, inclusive) is valid if,
+    at once: (a) at most ``max_gap_residues`` of its residues have an
+    individual score below ``threshold``, and (b) the mean score of the whole
+    window is ``>= threshold``.
 
     Returns:
-        Lista de rangos ``(start, end)`` validos, en orden de aparicion (sin
-        fusionar todavia).
+        A list of valid ``(start, end)`` ranges, in order of appearance (not
+        yet merged).
     """
     n = len(scores)
     valid_windows = []
@@ -55,10 +55,10 @@ def find_valid_windows(
 
 
 def merge_overlapping_windows(windows: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
-    """Fusiona ventanas validas solapadas o adyacentes en regiones continuas.
+    """Merge overlapping or adjacent valid windows into continuous regions.
 
-    Asume ``windows`` ordenado por posicion de inicio (garantizado por el
-    barrido secuencial de :func:`find_valid_windows`).
+    It assumes ``windows`` is ordered by start position (guaranteed by the
+    sequential sweep of :func:`find_valid_windows`).
     """
     if not windows:
         return []
@@ -66,7 +66,7 @@ def merge_overlapping_windows(windows: List[Tuple[int, int]]) -> List[Tuple[int,
     merged = [windows[0]]
     for start, end in windows[1:]:
         last_start, last_end = merged[-1]
-        if start <= last_end + 1:  # solapada o adyacente
+        if start <= last_end + 1:  # overlapping or adjacent
             merged[-1] = (last_start, max(last_end, end))
         else:
             merged.append((start, end))
@@ -83,33 +83,33 @@ def extract_epitope_regions(
     window_size: int,
     max_gap_residues: int,
 ) -> pd.DataFrame:
-    """Mapea regiones de epitopo con una ventana deslizante tolerante a gaps.
+    """Map epitope regions with a gap-tolerant sliding window.
 
-    Logica 100% local, generica sobre cualquier DataFrame de scores crudos por
-    residuo (una fila por residuo, agrupable por ``accession_col``). La
-    posicion de cada residuo se deriva del orden de las filas dentro de cada
-    accession (1-indexado), no de una columna de posicion.
+    Entirely local logic, generic over any DataFrame of raw per-residue scores
+    (one row per residue, groupable by ``accession_col``). Each residue's
+    position is derived from the order of the rows within each accession
+    (1-indexed) rather than from a position column.
 
-    Algoritmo (por accession, paso de la ventana = 1 residuo):
+    The algorithm (per accession, with a window step of 1 residue):
 
-    1. Para cada posicion, evalua la ventana de ``window_size`` residuos que
-       comienza ahi: es "valida" si a lo sumo ``max_gap_residues`` residuos
-       individuales caen por debajo de ``threshold`` Y el score medio de la
-       ventana completa es ``>= threshold``.
-    2. Las ventanas validas que se solapan o son adyacentes se fusionan en
-       una unica region antigenica continua.
-    3. Cada region fusionada se reporta como epitopo si su longitud final es
+    1. For each position, it evaluates the window of ``window_size`` residues
+       starting there: it is "valid" if at most ``max_gap_residues``
+       individual residues fall below ``threshold`` AND the mean score of the
+       whole window is ``>= threshold``.
+    2. Valid windows that overlap or are adjacent are merged into a single
+       continuous antigenic region.
+    3. Each merged region is reported as an epitope if its final length is
        ``>= min_length``.
 
     Returns:
-        DataFrame con columnas ``accession``, ``start``, ``end``, ``length``,
-        ``mean_score``, ``max_score`` y ``sequence``.
+        A DataFrame with the columns ``accession``, ``start``, ``end``,
+        ``length``, ``mean_score``, ``max_score`` and ``sequence``.
     """
     missing = {accession_col, score_col} - set(raw_scores_df.columns)
     if missing:
         raise ValueError(
-            f"El DataFrame de entrada no contiene las columnas requeridas {sorted(missing)}. "
-            f"Columnas encontradas: {list(raw_scores_df.columns)}."
+            f"The input DataFrame does not hold the required columns {sorted(missing)}. "
+            f"Columns found: {list(raw_scores_df.columns)}."
         )
 
     residue_col = resolve_residue_column(raw_scores_df, residue_col_candidates)
@@ -150,17 +150,17 @@ def extract_epitope_regions(
 def build_sequence_lookup(
     raw_scores_df: pd.DataFrame, accession_col: str, residue_col_candidates: Sequence[str]
 ) -> Dict[str, str]:
-    """Reconstruye la secuencia completa por accession a partir de scores crudos por residuo.
+    """Reconstruct the full sequence per accession from raw per-residue scores.
 
-    Concatena la columna de residuo en el orden de las filas de cada grupo
-    (el mismo orden posicional 1-indexado que usa :func:`extract_epitope_regions`
-    para calcular ``start``/``end``). Usado por ``src.engines.consensus`` para
-    reconstruir la subsecuencia de regiones FUSIONADAS cuyo span final puede
-    exceder el intervalo detectado por un unico motor por separado.
+    It concatenates the residue column in the row order of each group (the
+    same 1-indexed positional order :func:`extract_epitope_regions` uses to
+    compute ``start``/``end``). Used by ``src.engines.consensus`` to
+    reconstruct the subsequence of MERGED regions whose final span may exceed
+    the interval detected by any one engine on its own.
 
     Returns:
-        Diccionario ``accession -> secuencia completa``. Vacio si no se pudo
-        resolver la columna de residuo (ver :func:`resolve_residue_column`).
+        A dictionary ``accession -> full sequence``. Empty if the residue
+        column could not be resolved (see :func:`resolve_residue_column`).
     """
     residue_col = resolve_residue_column(raw_scores_df, residue_col_candidates)
     if residue_col is None:
@@ -172,12 +172,12 @@ def build_sequence_lookup(
 
 
 def print_epitope_table(epitopes_df: pd.DataFrame, empty_message: str) -> None:
-    """Imprime una tabla de regiones de epitopo en consola.
+    """Print a table of epitope regions to the console.
 
-    Con ``group_by``: cada vez que cambia el accession se imprime una linea
-    separadora antes de esa fila, mismo patron que Fase 3/3b para que un FASTA
-    multi-registro (p. ej. clados VIH) se lea como bloques por proteina en vez
-    de una lista continua.
+    With ``group_by``: each time the accession changes, a separator line is
+    printed before that row, the same pattern as Phases 3/3b so that a
+    multi-record FASTA (HIV clades, say) reads as blocks per protein rather
+    than one continuous list.
     """
     if epitopes_df.empty:
         print(empty_message)

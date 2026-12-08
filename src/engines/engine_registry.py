@@ -23,7 +23,7 @@ from src.engines.epidope_engine import EpidopeEngine
 from src.engines.scannet_engine import ScanNetEngine
 from src.utils.exceptions import InputRoutingError
 
-# nombre_motor -> (clase del motor, tipo de input que consume: 'fasta' | 'pdb')
+# engine_name -> (the engine's class, the input type it consumes: 'fasta' | 'pdb')
 ENGINE_REGISTRY: Dict[str, Tuple[Type[BaseEngine], str]] = {
     "bepipred": (BepiPredEngine, "fasta"),
     "epidope": (EpidopeEngine, "fasta"),
@@ -33,24 +33,26 @@ ENGINE_REGISTRY: Dict[str, Tuple[Type[BaseEngine], str]] = {
 
 
 def active_engines_for(input_type: str, pdb_mode: Optional[str] = None) -> List[str]:
-    """Resuelve el subconjunto de motores de ``ENGINE_REGISTRY`` activo para este camino.
+    """Resolve the subset of ``ENGINE_REGISTRY`` engines active for this route.
 
     Args:
-        input_type: ``'fasta'`` o ``'structure'`` (ver
+        input_type: ``'fasta'`` or ``'structure'`` (see
             ``src.utils.input_router.RoutedInput.input_type``).
-        pdb_mode: Requerido (y solo relevante) cuando ``input_type ==
-            'structure'``: ``'structure_only'`` o ``'structure_and_sequence'``
-            (ver ``Settings.PDB_PROCESSING_MODE``). Se ignora si
-            ``input_type == 'fasta'``.
+        pdb_mode: Required (and only relevant) when ``input_type ==
+            'structure'``: ``'structure_only'`` or
+            ``'structure_and_sequence'`` (see
+            ``Settings.PDB_PROCESSING_MODE``). Ignored if ``input_type ==
+            'fasta'``.
 
     Returns:
-        Lista de claves de ``ENGINE_REGISTRY`` a ejecutar, en un orden fijo y
-        deterministico (mismo orden en el que luego se etiqueta la columna
-        ``origen`` de ``src.engines.consensus.build_annotated_union_table``).
+        A list of ``ENGINE_REGISTRY`` keys to run, in a fixed and
+        deterministic order (the same order in which the ``origin`` column of
+        ``src.engines.consensus.build_annotated_union_table`` is then
+        labelled).
 
     Raises:
-        InputRoutingError: Si ``input_type`` no es reconocido, o si
-            ``input_type == 'structure'`` con un ``pdb_mode`` no reconocido.
+        InputRoutingError: If ``input_type`` is not recognized, or if
+            ``input_type == 'structure'`` with an unrecognized ``pdb_mode``.
     """
     if input_type == "fasta":
         return ["bepipred", "epidope"]
@@ -61,10 +63,10 @@ def active_engines_for(input_type: str, pdb_mode: Optional[str] = None) -> List[
         if pdb_mode == "structure_and_sequence":
             return ["bepipred", "epidope", "discotope", "scannet"]
         raise InputRoutingError(
-            f"PDB_PROCESSING_MODE='{pdb_mode}' no reconocido para input_type='structure' "
-            "(valores validos: 'structure_only', 'structure_and_sequence')."
+            f"PDB_PROCESSING_MODE='{pdb_mode}' is not recognized for input_type='structure' "
+            "(valid values: 'structure_only', 'structure_and_sequence')."
         )
 
     raise InputRoutingError(
-        f"input_type='{input_type}' no reconocido (valores validos: 'fasta', 'structure')."
+        f"input_type='{input_type}' is not recognized (valid values: 'fasta', 'structure')."
     )

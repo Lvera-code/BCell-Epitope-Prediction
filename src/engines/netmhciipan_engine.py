@@ -32,7 +32,7 @@ population coverage), each candidate peptide is evaluated against
 ``IEDB_REFERENCE_PANEL`` -the reference panel of the 27 HLA-DR/DQ/DP alleles
 most representative of the population (IEDB) to estimate broad coverage-
 passed as-is to NetMHCIIpan's ``-a`` flag. A peptide is reported as
-``'Candidato Valido'`` (promiscuous T-helper) only if it classifies as a
+``'Valid Candidate'`` (promiscuous T-helper) only if it classifies as a
 strong (SB) or weak (WB) binder, according to the DEFAULT %Rank
 thresholds of NetMHCIIpan-4.3 itself, in at least
 ``Settings.NETMHCIIPAN_MIN_PROMISCUOUS_ALLELES`` distinct alleles of the panel
@@ -75,11 +75,11 @@ from src.utils.table_format import Column, print_fixed_width_table
 
 logger = setup_logger(__name__)
 
-# Panel de referencia de 27 alelos HLA-DR/DQ/DP mas representativos usado
-# por el IEDB para estimar cobertura poblacional amplia en el diseno de
-# epitopos T-helper (MHC-II). NUNCA se le agregan espacios entre comas:
-# NetMHCIIpan lo pasa tal cual a su parser de '-a' y un espacio rompe el
-# parseo del alelo siguiente.
+# Reference panel of the 27 most representative HLA-DR/DQ/DP alleles, used by
+# IEDB to estimate broad population coverage in T-helper (MHC-II) epitope
+# design. Spaces are NEVER added between commas: NetMHCIIpan passes the string
+# verbatim to its '-a' parser, and a space breaks the parsing of the following
+# allele.
 IEDB_REFERENCE_PANEL = (
     "DRB1_0101,DRB1_0301,DRB1_0401,DRB1_0405,DRB1_0701,DRB1_0802,DRB1_0901,"
     "DRB1_1101,DRB1_1201,DRB1_1302,DRB1_1501,DRB3_0101,DRB3_0202,DRB4_0101,DRB5_0101,"
@@ -89,205 +89,203 @@ IEDB_REFERENCE_PANEL = (
     "HLA-DPA10301-DPB10402,HLA-DPA10201-DPB10501,HLA-DPA10201-DPB11401"
 )
 
-# Formato de alelo aceptado por el flag '-a' de NetMHCIIpan-4.3 para
-# HLA-DR/DQ/DP humano (los 3 patrones que efectivamente aparecen en
-# IEDB_REFERENCE_PANEL, verificado: los 27 alelos del panel matchean este
-# regex sin excepcion):
-#   * DRB1/3/4/5: 'DRB[1345]_' + 4 digitos, ej. 'DRB1_0101'.
-#   * DQ:  'HLA-DQA1' + 4 digitos + '-DQB1' + 4 digitos, ej. 'HLA-DQA10501-DQB10201'.
-#   * DP:  'HLA-DPA1' + 4 digitos + '-DPB1' + 4 digitos, ej. 'HLA-DPA10201-DPB10101'.
+# Allele format accepted by NetMHCIIpan-4.3's '-a' flag for human
+# HLA-DR/DQ/DP (the three patterns that actually occur in
+# IEDB_REFERENCE_PANEL; verified: all 27 alleles of the panel match this
+# regex without exception):
+#   * DRB1/3/4/5: 'DRB[1345]_' plus four digits, e.g. 'DRB1_0101'.
+#   * DQ:  'HLA-DQA1' + four digits + '-DQB1' + four digits, e.g. 'HLA-DQA10501-DQB10201'.
+#   * DP:  'HLA-DPA1' + four digits + '-DPB1' + four digits, e.g. 'HLA-DPA10201-DPB10101'.
 _ALLELE_PATTERN = re.compile(r"(DRB[1345]_\d{4}|HLA-DQA1\d{4}-DQB1\d{4}|HLA-DPA1\d{4}-DPB1\d{4})")
 
 
 def validate_allele_extra(value: str) -> str:
-    """Valida el formato de un string de alelos HLA-DR/DQ/DP adicionales (``--alelo-extra``).
+    """Validate the format of a string of additional HLA-DR/DQ/DP alleles (``--extra-allele``).
 
-    Pensado para usarse como validacion TEMPRANA (p. ej. como ``type=`` de
-    ``argparse`` en ``pipeline.py``), antes de correr ninguna fase del
-    pipeline: sin esto, un alelo mal escrito recien se detecta al final de
-    la Fase 5 (al parsear el ``.xls`` de NetMHCIIpan, ver ``_parse_xls``),
-    despues de haber corrido BepiPred/EpiDope/BLASTp para nada.
+    Intended for EARLY validation (as the ``type=`` of ``argparse`` in
+    ``pipeline.py``, for instance), before any pipeline phase runs: without
+    it, a misspelled allele is detected only at the end of Phase 5 (when
+    NetMHCIIpan's ``.xls`` is parsed, see ``_parse_xls``), after
+    BepiPred/EpiDope/BLASTp have run for nothing.
 
     Args:
-        value: String de alelos separados por coma SIN espacios (formato
-            NetMHCIIpan), ej. ``"DRB1_1602"`` o
+        value: A string of comma-separated alleles WITHOUT spaces
+            (NetMHCIIpan format), e.g. ``"DRB1_1602"`` or
             ``"DRB1_1602,HLA-DQA10501-DQB10201"``.
 
     Returns:
-        ``value`` sin modificar, si es valido (permite usarlo directo como
-        ``type=`` de ``argparse.add_argument``).
+        ``value`` unchanged if it is valid (so it can be used directly as the
+        ``type=`` of ``argparse.add_argument``).
 
     Raises:
-        ValueError: Si ``value`` esta vacio, tiene espacios, tiene tokens
-            vacios (comas dobles o al inicio/final), o algun alelo no seria
-            aceptado por NetMHCIIpan-4.3 (ver ``_ALLELE_PATTERN``). El
-            mensaje incluye el/los token(s) invalidos y el formato esperado.
+        ValueError: If ``value`` is empty, contains spaces, contains empty
+            tokens (double commas, or a comma at the start or end), or holds
+            an allele NetMHCIIpan-4.3 would not accept (see
+            ``_ALLELE_PATTERN``). The message names the invalid token(s) and
+            the expected format.
     """
     if not value or not value.strip():
-        raise ValueError("--alelo-extra no puede ser una cadena vacia.")
+        raise ValueError("--extra-allele cannot be an empty string.")
     if " " in value:
         raise ValueError(
-            f"--alelo-extra ('{value}') no puede contener espacios: NetMHCIIpan pasa el "
-            "string tal cual a su flag '-a' y un espacio rompe el parseo del alelo "
-            "siguiente. Separa los alelos solo con comas, ej. 'DRB1_1602,DRB1_1301'."
+            f"--extra-allele ('{value}') cannot contain spaces: NetMHCIIpan passes the "
+            "string straight to its '-a' flag and a space breaks the parsing of the next "
+            "allele. Separate alleles with commas only, e.g. 'DRB1_1602,DRB1_1301'."
         )
 
     tokens = value.split(",")
     invalid = [t for t in tokens if not _ALLELE_PATTERN.fullmatch(t)]
     if invalid:
         raise ValueError(
-            f"--alelo-extra contiene {len(invalid)} alelo(s) con formato invalido: "
-            f"{invalid}. Formatos aceptados por NetMHCIIpan-4.3 (HLA-DR/DQ/DP humano): "
-            "'DRB1_0101' / 'DRB3_0101' / 'DRB4_0101' / 'DRB5_0101' (4 digitos tras el "
-            "guion bajo), 'HLA-DQA10501-DQB10201' o 'HLA-DPA10201-DPB10101' (4 digitos "
-            "en cada bloque). Ejemplo completo valido: 'DRB1_1602,HLA-DQA10501-DQB10201'."
+            f"--extra-allele contains {len(invalid)} allele(s) with an invalid format: "
+            f"{invalid}. Formats accepted by NetMHCIIpan-4.3 (human HLA-DR/DQ/DP): "
+            "'DRB1_0101' / 'DRB3_0101' / 'DRB4_0101' / 'DRB5_0101' (4 digits after the "
+            "underscore), 'HLA-DQA10501-DQB10201' or 'HLA-DPA10201-DPB10101' (4 digits "
+            "in each block). A full valid example: 'DRB1_1602,HLA-DQA10501-DQB10201'."
         )
     return value
 
-# Footprint minimo del core de union a MHC-II: NetMHCIIpan descarta (o
-# calcula sobre un core mas corto que el peptido, degradando la prediccion)
-# peptidos mas cortos que esto.
+# Minimum footprint of the MHC-II binding core: NetMHCIIpan discards peptides
+# shorter than this (or computes over a core shorter than the peptide,
+# degrading the prediction).
 _MIN_PEPTIDE_LENGTH = 9
 
-# Longitud maxima segura para el modo peptido exacto ('-p', -inptype 1). El
-# binario NetMHCIIpan-4.3 (Linux_x86_64) revienta con "*** buffer overflow
-# detected ***" (SIGABRT, core dump) en ese modo para entradas demasiado
-# largas -contra el panel real de 27 alelos de IEDB_REFERENCE_PANEL: 55 aa
-# OK, 56 aa crash, reproducible con contenido
-# aleatorio, no depende de la secuencia concreta-. El umbral exacto de
-# crash puede variar segun el panel de alelos evaluado (el tamano de ``-a``
-# influye en el buffer interno del binario), asi que este numero es valido
-# especificamente para el panel de 27 alelos que usa este pipeline; si se
-# cambia el panel de referencia, conviene re-verificarlo. El wrapper
-# 'netMHCIIpan' (tcsh) NO propaga ese crash como exit code distinto de cero
-# (ver ``_require_xls_output``), asi que sin este enrutamiento el pipeline
-# fallaria con un error generico e indescifrable. Peptidos mas largos que
-# esto se evaluan en modo proteina (FASTA, sin '-p'): NetMHCIIpan desliza
-# internamente una ventana (``-length``, 15 aa por defecto) y evalua todos
-# los nucleos de union candidatos dentro del fragmento -el uso correcto de
-# la herramienta para fragmentos largos, en vez de tratarlos como un unico
-# peptido exacto-. Se deja un margen de seguridad considerable (40, no 55)
-# por si el limite real del binario varia entre builds o paneles de alelos.
+# Maximum safe length for exact-peptide mode ('-p', -inptype 1). The
+# NetMHCIIpan-4.3 binary (Linux_x86_64) crashes with "*** buffer overflow
+# detected ***" (SIGABRT, core dump) in that mode for inputs that are too
+# long -- against the real 27-allele panel of IEDB_REFERENCE_PANEL: 55 aa is
+# fine, 56 aa crashes, reproducible with random content and independent of the
+# particular sequence. The exact crash threshold may vary with the allele
+# panel evaluated (the size of ``-a`` affects the binary's internal buffer),
+# so this number holds specifically for the 27-allele panel this pipeline
+# uses; if the reference panel changes, it is worth re-checking. The
+# 'netMHCIIpan' wrapper (tcsh) does NOT propagate that crash as a non-zero
+# exit code (see ``_require_xls_output``), so without this routing the
+# pipeline would fail with a generic, undecipherable error. Peptides longer
+# than this are evaluated in protein mode (FASTA, without '-p'): NetMHCIIpan
+# slides a window internally (``-length``, 15 aa by default) and evaluates
+# every candidate binding core inside the fragment -- the correct use of the
+# tool for long fragments, rather than treating them as a single exact
+# peptide. A sizeable safety margin is left (40, not 55) in case the binary's
+# real limit varies between builds or allele panels.
 _MAX_PEPTIDE_MODE_LENGTH = 40
 
 _OUTPUT_COLUMNS = [
-    "sequence", "core_9aa", "n_alelos_evaluados", "n_alelos_promiscuos", "promiscuous_alleles", "min_rank_el", "veredicto",
+    "sequence", "core_9aa", "n_alleles_evaluated", "n_alleles_promiscuous", "promiscuous_alleles", "min_rank_el", "verdict",
 ]
 
-# Columnas fijas del reporte final enriquecido (Fase 5 + traceback a Fase
-# 3/4), ver ``build_traceback_report``. Las columnas '{motor}_score' NO estan
-# fijas aqui: se detectan dinamicamente desde ``parent_df`` (ver
-# ``_traceback_columns``), porque el subconjunto de motores activos -y por
-# tanto de columnas '{motor}_score' presentes en la tabla de consenso de Fase
-# 3, ver ``src.engines.consensus.build_annotated_union_table``- varia segun
-# el camino de entrada (Camino 1: bepipred/epidope; Camino 2: discotope/
-# scannet; Camino 3: los 4). Antes de esa generalizacion esta lista incluia
-# 'bepipred_score'/'epidope_score' fijos, lo que rompia con un
-# ``AttributeError`` en el Camino 2 (sin esas dos columnas en absoluto).
+# Fixed columns of the enriched final report (Phase 5 plus the traceback to
+# Phases 3/4), see ``build_traceback_report``. The '{engine}_score' columns are
+# NOT fixed here: they are detected dynamically from ``parent_df`` (see
+# ``_traceback_columns``), because the subset of active engines -- and hence
+# of '{engine}_score' columns present in the Phase 3 consensus table, see
+# ``src.engines.consensus.build_annotated_union_table`` -- varies with the
+# input route (Route 1: bepipred/epidope; Route 2: discotope/scannet; Route 3:
+# all four). Before that generalization this list held 'bepipred_score' and
+# 'epidope_score' as fixed entries, which broke with an ``AttributeError`` on
+# Route 2 (where those two columns are absent altogether).
 _TRACEBACK_BASE_COLUMNS = [
-    "accession", "sequence_f5", "core_9aa", "start", "end", "origen",
-    "n_alelos_promiscuos", "promiscuous_alleles", "n_alelos_evaluados", "min_rank_el",
+    "accession", "sequence_f5", "core_9aa", "start", "end", "origin",
+    "n_alleles_promiscuous", "promiscuous_alleles", "n_alleles_evaluated", "min_rank_el",
 ]
 
 
 def _traceback_columns(parent_df: pd.DataFrame) -> List[str]:
-    """Columnas fijas mas '{motor}_score' por cada motor presente en ``parent_df``."""
+    """The fixed columns plus one '{engine}_score' for each engine present in ``parent_df``."""
     score_columns = [c for c in parent_df.columns if c.endswith("_score")]
     return _TRACEBACK_BASE_COLUMNS + score_columns
 
 
 def _resolve_binary() -> Path:
-    """Localiza el script local de NetMHCIIpan-4.3 y valida que sea ejecutable.
+    """Locate the local NetMHCIIpan-4.3 script and check that it is executable.
 
     Raises:
-        ImmunogenicityExecutionError: Con instrucciones de instalacion si el
-            script no existe o no tiene permiso de ejecucion.
+        ImmunogenicityExecutionError: With installation instructions if the
+            script does not exist or lacks execute permission.
     """
     binary = Settings.NETMHCIIPAN_HOME / Settings.NETMHCIIPAN_BINARY_NAME
     if not binary.is_file():
         raise ImmunogenicityExecutionError(
-            f"No se encontro el script local de NetMHCIIpan-4.3 en '{binary}'. Por "
-            "restricciones de licencia academica, DTU Health Tech no permite "
-            "redistribuir el paquete: descargalo manualmente desde "
-            f"{Settings.NETMHCIIPAN_DOWNLOAD_URL} (seccion 'Downloads', requiere "
-            "cuenta academica), descomprimelo en la raiz del proyecto como "
-            "'netMHCIIpan-4.3/' (o apunta la variable de entorno NETMHCIIPAN_HOME "
-            "a su ubicacion), edita la linea 'NMHOME' del script 'netMHCIIpan' con "
-            "la ruta absoluta de instalacion (paso manual obligatorio segun el "
-            "propio instructivo de DTU) y vuelve a intentarlo. Ver README.md - "
-            "Seccion de Instalacion."
+            f"The local NetMHCIIpan-4.3 script was not found at '{binary}'. Because of "
+            "academic licence restrictions, DTU Health Tech does not allow the package "
+            "to be redistributed: download it by hand from "
+            f"{Settings.NETMHCIIPAN_DOWNLOAD_URL} (the 'Downloads' section, an academic "
+            "account is required), unpack it at the project root as "
+            "'netMHCIIpan-4.3/' (or point the NETMHCIIPAN_HOME environment variable "
+            "at its location), edit the 'NMHOME' line of the 'netMHCIIpan' script with "
+            "the absolute installation path (a mandatory manual step according to DTU's "
+            "own instructions) and try again. See README.md - Installation section."
         )
     if not os.access(binary, os.X_OK):
         raise ImmunogenicityExecutionError(
-            f"El script '{binary}' no tiene permiso de ejecucion. Corre "
+            f"The script '{binary}' is not executable. Run "
             f"'chmod +x {binary}' y vuelve a intentarlo."
         )
     return binary
 
 
 def _parse_xls(xls_path: Path, n_alleles: int, allele_names: List[str]) -> pd.DataFrame:
-    """Parsea el .xls de NetMHCIIpan y evalua la promiscuidad de cada peptido.
+    """Parse NetMHCIIpan's .xls and evaluate each peptide's promiscuity.
 
-    El .xls multi-alelo de NetMHCIIpan-4.3 tiene un formato de 2 filas de
-    cabecera: una linea de comentario ('#...'), una fila con el nombre de
-    cada alelo (una celda por bloque de 4 columnas: Core/Inverted/Score_EL/
-    Rank_EL) y la fila real de nombres de columna. ``pandas`` desambigua
-    automaticamente 'Rank_EL', 'Core' e 'Inverted' repetidas como 'Rank_EL',
-    'Rank_EL.1', ... / 'Core', 'Core.1', ... / 'Inverted', 'Inverted.1', ...
-    (una por alelo, en el mismo orden del panel pasado a '-a'); como los tres
-    nombres provienen del mismo bloque de 4 columnas por alelo,
-    ``rank_cols[i]``, ``core_cols[i]`` e ``inverted_cols[i]`` siempre
-    corresponden al mismo alelo.
+    NetMHCIIpan-4.3's multi-allele .xls has a two-row header format: a comment
+    line ('#...'), a row holding each allele's name (one cell per block of
+    four columns: Core/Inverted/Score_EL/Rank_EL) and the real column-name
+    row. ``pandas`` automatically disambiguates the repeated 'Rank_EL', 'Core'
+    and 'Inverted' as 'Rank_EL', 'Rank_EL.1', ... / 'Core', 'Core.1', ... /
+    'Inverted', 'Inverted.1', ... (one per allele, in the same order as the
+    panel passed to '-a'); since all three names come from the same block of
+    four columns per allele, ``rank_cols[i]``, ``core_cols[i]`` and
+    ``inverted_cols[i]`` always correspond to the same allele.
 
-    Alelos invertidos: se descartan por completo antes de cualquier calculo,
-    no solo del veredicto (ver docstring del modulo, seccion "Fiabilidad
-    para sintesis/validacion experimental"). Concretamente, un alelo cuyo
-    ``Inverted == 1`` se excluye tanto de la busqueda del alelo "ganador"
-    (el de menor %Rank, que determina ``core_9aa``/``min_rank_el``) como del
-    conteo de ``n_alelos_promiscuos``: es como si ese alelo no hubiera sido
-    evaluado. Esto garantiza que ``core_9aa`` SIEMPRE es una subcadena
-    literal del peptido de entrada (nunca hace falta revertirlo) y que todo
-    numero devuelto proviene de un registro de union en orientacion normal.
-    Si TODOS los alelos de una fila estan invertidos, no queda ningun alelo
-    normal candidato: ``min_rank_el`` queda en ``inf`` y
-    ``n_alelos_promiscuos`` en 0, por lo que la fila sale ``'Rechazado'`` de
-    forma natural (nunca se inventa un core a partir de un alelo invertido).
+    Inverted alleles: they are discarded entirely before any computation, not
+    merely from the verdict (see the module docstring, section "Reliability
+    for synthesis and experimental validation"). Specifically, an allele whose
+    ``Inverted == 1`` is excluded both from the search for the "winning"
+    allele (the one with the lowest %Rank, which determines
+    ``core_9aa``/``min_rank_el``) and from the ``n_alleles_promiscuous`` count:
+    it is as if that allele had never been evaluated. This guarantees that
+    ``core_9aa`` is ALWAYS a literal substring of the input peptide (it never
+    needs reversing) and that every number returned comes from a binding
+    record in normal orientation. If EVERY allele in a row is inverted, no
+    normal allele is left as a candidate: ``min_rank_el`` stays at ``inf`` and
+    ``n_alleles_promiscuous`` at 0, so the row comes out ``'Rejected'``
+    naturally (a core is never invented from an inverted allele).
 
     Args:
-        xls_path: Ruta al .xls crudo generado por NetMHCIIpan.
-        n_alleles: Numero de alelos evaluados (debe coincidir con el numero
-            de columnas 'Rank_EL*'/'Core*'/'Inverted*' encontradas, si no el
-            .xls esta corrupto o el panel no se aplico como se esperaba).
-        allele_names: Alelos del panel EN EL MISMO ORDEN pasado a '-a'
+        xls_path: Path to the raw .xls NetMHCIIpan produced.
+        n_alleles: Number of alleles evaluated (it must match the number of
+            'Rank_EL*'/'Core*'/'Inverted*' columns found; otherwise the .xls is
+            corrupt or the panel was not applied as expected).
+        allele_names: The panel's alleles IN THE SAME ORDER passed to '-a'
             (``allele_panel.split(",")``) -- ``rank_cols[i]``/``core_cols[i]``/
-            ``inverted_cols[i]`` corresponden a ``allele_names[i]`` (ver
-            docstring de arriba). Usado para nombrar ``promiscuous_alleles``.
+            ``inverted_cols[i]`` correspond to ``allele_names[i]`` (see the
+            docstring above). Used to name ``promiscuous_alleles``.
 
     Returns:
-        DataFrame con columnas ``sequence``, ``core_9aa``,
-        ``n_alelos_evaluados``, ``n_alelos_promiscuos``, ``promiscuous_alleles``,
-        ``min_rank_el`` y ``veredicto`` (``'Candidato Valido'`` / ``'Rechazado'``).
-        ``core_9aa`` es el nucleo de union de 9 aa (columna ``Core`` de
-        NetMHCIIpan) del alelo EN ORIENTACION NORMAL con el %Rank mas bajo
-        para ese peptido (los alelos invertidos quedan fuera de esta
-        busqueda desde el origen, ver arriba); ``n_alelos_promiscuos``
-        cuenta solo alelos normales SB/WB, que es tambien el criterio del
-        ``veredicto``. ``promiscuous_alleles`` es la lista de esos mismos
-        alelos (separados por coma, ``allele_names[i]`` para cada ``i`` con
-        ``is_binder_normal[fila, i] == True``) -- necesaria para calcular
-        cobertura poblacional REAL por candidato mas adelante (ver
-        ``src.engines.population_coverage``): el conteo solo no distingue un
-        candidato que golpea 3 alelos rarisimos de uno que golpea 3 alelos
-        comunes globalmente.
+        A DataFrame with the columns ``sequence``, ``core_9aa``,
+        ``n_alleles_evaluated``, ``n_alleles_promiscuous``, ``promiscuous_alleles``,
+        ``min_rank_el`` and ``verdict`` (``'Valid Candidate'`` /
+        ``'Rejected'``). ``core_9aa`` is the 9 aa binding core (NetMHCIIpan's
+        ``Core`` column) of the allele IN NORMAL ORIENTATION with the lowest
+        %Rank for that peptide (inverted alleles are left out of this search
+        from the start, see above); ``n_alleles_promiscuous`` counts only normal
+        SB/WB alleles, which is also the criterion behind ``verdict``.
+        ``promiscuous_alleles`` is the list of those same alleles
+        (comma-separated, ``allele_names[i]`` for each ``i`` where
+        ``is_binder_normal[row, i] == True``) -- needed to compute REAL
+        population coverage per candidate later on (see
+        ``src.engines.population_coverage``): the count alone does not
+        distinguish a candidate that hits three very rare alleles from one
+        that hits three globally common ones.
 
     Raises:
-        ImmunogenicityExecutionError: Si el .xls no se puede parsear o no
-            contiene el numero esperado de columnas 'Rank_EL'/'Core'/'Inverted'.
+        ImmunogenicityExecutionError: If the .xls cannot be parsed or does not
+            hold the expected number of 'Rank_EL'/'Core'/'Inverted' columns.
     """
     try:
         raw = pd.read_csv(xls_path, sep="\t", skiprows=2)
     except Exception as exc:
-        raise ImmunogenicityExecutionError(f"No se pudo parsear la salida de NetMHCIIpan en '{xls_path}': {exc}") from exc
+        raise ImmunogenicityExecutionError(f"The NetMHCIIpan output at '{xls_path}' could not be parsed: {exc}") from exc
 
     rank_cols = [c for c in raw.columns if c == "Rank_EL" or c.startswith("Rank_EL.")]
     core_cols = [c for c in raw.columns if c == "Core" or c.startswith("Core.")]
@@ -299,10 +297,10 @@ def _parse_xls(xls_path: Path, n_alleles: int, allele_names: List[str]) -> pd.Da
         or "Peptide" not in raw.columns
     ):
         raise ImmunogenicityExecutionError(
-            f"El formato de salida .xls de NetMHCIIpan no coincide con lo esperado: "
-            f"se encontraron {len(rank_cols)} columna(s) 'Rank_EL', {len(core_cols)} "
-            f"columna(s) 'Core' y {len(inverted_cols)} columna(s) 'Inverted' para "
-            f"{n_alleles} alelo(s) evaluado(s). Columnas encontradas: {list(raw.columns)}."
+            f"The .xls output format of NetMHCIIpan does not match what was expected: "
+            f"{len(rank_cols)} 'Rank_EL' column(s), {len(core_cols)} 'Core' column(s) "
+            f"and {len(inverted_cols)} 'Inverted' column(s) were found for "
+            f"{n_alleles} evaluated allele(s). Columns found: {list(raw.columns)}."
         )
 
     rank_matrix = raw[rank_cols].to_numpy()
@@ -310,23 +308,23 @@ def _parse_xls(xls_path: Path, n_alleles: int, allele_names: List[str]) -> pd.Da
     is_inverted = raw[inverted_cols].to_numpy().astype(bool)
     row_idx = np.arange(len(raw))
 
-    # Los alelos invertidos se excluyen ANTES de buscar el "ganador": se les
-    # asigna %Rank=+inf para que argmin() nunca los elija, asi que
-    # ``best_allele_idx`` (y por tanto ``core_9aa``/``min_rank_el``) sale
-    # siempre de un alelo en orientacion normal. Si TODOS los alelos de una
-    # fila estan invertidos, la fila entera queda en +inf: ``min_rank_el``
-    # sale ``inf`` y ``core_9aa`` corresponde a un alelo sin ningun binder
-    # real, lo cual es correcto porque esa fila sera 'Rechazado' de todas
-    # formas (``n_alelos_promiscuos`` normal tambien sera 0).
+    # Inverted alleles are excluded BEFORE the "winner" is sought: they are
+    # assigned %Rank=+inf so that argmin() never picks them, which means
+    # ``best_allele_idx`` -- and hence ``core_9aa``/``min_rank_el`` -- always
+    # comes from an allele in normal orientation. If EVERY allele in a row is
+    # inverted, the whole row stays at +inf: ``min_rank_el`` comes out ``inf``
+    # and ``core_9aa`` corresponds to an allele with no real binder, which is
+    # correct because that row will be 'Rejected' in any case (its normal
+    # ``n_alleles_promiscuous`` will also be 0).
     rank_matrix_normal = np.where(is_inverted, np.inf, rank_matrix)
     best_allele_idx = rank_matrix_normal.argmin(axis=1)
     best_core = core_matrix[row_idx, best_allele_idx]
 
-    # Promiscuidad: solo cuentan alelos normales (no invertidos) con
-    # Rank_EL <= NETMHCIIPAN_RANK_WEAK. Ver docstring del modulo, seccion
-    # "Fiabilidad para sintesis/validacion experimental".
+    # Promiscuity: only normal (non-inverted) alleles with
+    # Rank_EL <= NETMHCIIPAN_RANK_WEAK count. See the module docstring,
+    # section "Reliability for synthesis and experimental validation".
     is_binder_normal = (rank_matrix_normal <= Settings.NETMHCIIPAN_RANK_WEAK)
-    n_alelos_promiscuos = is_binder_normal.sum(axis=1)
+    n_alleles_promiscuous = is_binder_normal.sum(axis=1)
     promiscuous_alleles = [
         ",".join(allele_names[j] for j in range(n_alleles) if is_binder_normal[i, j])
         for i in range(len(raw))
@@ -336,14 +334,14 @@ def _parse_xls(xls_path: Path, n_alleles: int, allele_names: List[str]) -> pd.Da
         {
             "sequence": raw["Peptide"],
             "core_9aa": best_core,
-            "n_alelos_evaluados": n_alleles,
-            "n_alelos_promiscuos": n_alelos_promiscuos,
+            "n_alleles_evaluated": n_alleles,
+            "n_alleles_promiscuous": n_alleles_promiscuous,
             "promiscuous_alleles": promiscuous_alleles,
             "min_rank_el": rank_matrix_normal.min(axis=1),
         }
     )
-    result["veredicto"] = result["n_alelos_promiscuos"].apply(
-        lambda n: "Candidato Valido" if n >= Settings.NETMHCIIPAN_MIN_PROMISCUOUS_ALLELES else "Rechazado"
+    result["verdict"] = result["n_alleles_promiscuous"].apply(
+        lambda n: "Valid Candidate" if n >= Settings.NETMHCIIPAN_MIN_PROMISCUOUS_ALLELES else "Rejected"
     )
     return result[_OUTPUT_COLUMNS]
 
@@ -351,40 +349,40 @@ def _parse_xls(xls_path: Path, n_alleles: int, allele_names: List[str]) -> pd.Da
 def _run_netmhciipan(
     binary: Path, mode_args: List[str], allele_panel: str, xls_path: Path, timeout: int
 ) -> subprocess.CompletedProcess:
-    """Invoca el binario local con ``mode_args`` (formato de entrada) + panel + salida .xls."""
+    """Invoke the local binary with ``mode_args`` (input format) plus the panel and the .xls output."""
     cmd = [str(binary)] + mode_args + ["-a", allele_panel, "-xls", "-xlsfile", str(xls_path)]
-    logger.info("Ejecutando NetMHCIIpan-4.3 local: %s", " ".join(cmd))
+    logger.info("Running NetMHCIIpan-4.3 locally: %s", " ".join(cmd))
     try:
         return subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=timeout)
     except subprocess.CalledProcessError as exc:
         raise ImmunogenicityExecutionError(
-            f"NetMHCIIpan-4.3 termino con exit code {exc.returncode}: "
-            f"{(exc.stderr or '<sin stderr>')[:2000]}"
+            f"NetMHCIIpan-4.3 finished with exit code {exc.returncode}: "
+            f"{(exc.stderr or '<no stderr>')[:2000]}"
         ) from exc
     except subprocess.TimeoutExpired as exc:
-        raise ImmunogenicityExecutionError(f"NetMHCIIpan-4.3 excedio el tiempo limite de {timeout}s.") from exc
+        raise ImmunogenicityExecutionError(f"NetMHCIIpan-4.3 exceeded the time limit of {timeout}s.") from exc
 
 
 def _require_xls_output(xls_path: Path, proc: subprocess.CompletedProcess, mode_desc: str) -> None:
-    """Valida que el .xls prometido exista: el wrapper tcsh no propaga fallos internos como exit != 0.
+    """Check that the promised .xls exists: the tcsh wrapper does not propagate internal failures as exit != 0.
 
-    Causas conocidas: (a) modo peptido exacto con una entrada > 55 aa
-    (buffer overflow del binario, ver ``_MAX_PEPTIDE_MODE_LENGTH`` -
-    ``predict_netmhciipan`` ya enruta para evitar esto-), (b) la linea
-    'NMHOME' dentro del script wrapper apunta a una ruta desactualizada
-    (p. ej. tras mover/renombrar la carpeta del proyecto).
+    Known causes: (a) exact-peptide mode with an input longer than 55 aa (a
+    buffer overflow in the binary, see ``_MAX_PEPTIDE_MODE_LENGTH`` --
+    ``predict_netmhciipan`` already routes around this), (b) the 'NMHOME' line
+    inside the wrapper script pointing at a stale path (after the project
+    directory has been moved or renamed, for instance).
     """
     if xls_path.is_file():
         return
     raise ImmunogenicityExecutionError(
-        f"NetMHCIIpan-4.3 ({mode_desc}) termino sin error (exit 0) pero no genero el archivo "
-        f"de salida esperado en '{xls_path}'. Causas conocidas: un peptido de entrada excede "
-        f"el limite del modo usado (revisa Settings._MAX_PEPTIDE_MODE_LENGTH), o la linea "
-        f"'NMHOME' dentro de '{Settings.NETMHCIIPAN_HOME / Settings.NETMHCIIPAN_BINARY_NAME}' "
-        f"apunta a una ruta desactualizada (p. ej. si moviste la carpeta del proyecto) -en ese "
-        f"caso, edita esa linea con la ruta absoluta ACTUAL de "
-        f"'{Settings.NETMHCIIPAN_HOME.resolve()}' y vuelve a intentarlo-. "
-        f"Salida del proceso: {(proc.stdout or '<vacia>')[:1000]}"
+        f"NetMHCIIpan-4.3 ({mode_desc}) finished without error (exit 0) but did not write the "
+        f"expected output file at '{xls_path}'. Known causes: an input peptide exceeds "
+        f"the limit of the mode in use (check Settings._MAX_PEPTIDE_MODE_LENGTH), or the "
+        f"'NMHOME' line inside '{Settings.NETMHCIIPAN_HOME / Settings.NETMHCIIPAN_BINARY_NAME}' "
+        f"points at a stale path (for instance if the project folder was moved) -in that "
+        f"case, edit that line with the CURRENT absolute path of "
+        f"'{Settings.NETMHCIIPAN_HOME.resolve()}' and try again-. "
+        f"Process output: {(proc.stdout or '<empty>')[:1000]}"
     )
 
 
@@ -394,61 +392,59 @@ def predict_netmhciipan(
     allele_panel: str = IEDB_REFERENCE_PANEL,
     filename_prefix: str = "",
 ) -> pd.DataFrame:
-    """Fase 5: evalua promiscuidad T-helper (MHC-II) via NetMHCIIpan-4.3 local.
+    """Phase 5: evaluate T-helper (MHC-II) promiscuity through local NetMHCIIpan-4.3.
 
-    Ejecuta, de forma sincrona (``subprocess.run``), el binario local
-    ``./netMHCIIpan-4.3/netMHCIIpan`` sobre los peptidos que superaron el
-    filtro de tolerancia inmunologica de la Fase 4 (BLASTp, ``status ==
-    'Segura'``), contra el panel completo de alelos HLA-DR/DQ/DP indicado.
-    Cada peptido se enruta segun su longitud (ver ``_MAX_PEPTIDE_MODE_LENGTH``):
+    It runs the local ``./netMHCIIpan-4.3/netMHCIIpan`` binary synchronously
+    (``subprocess.run``) over the peptides that passed the Phase 4
+    immunological tolerance filter (BLASTp, ``status == 'Safe'``), against
+    the full panel of HLA-DR/DQ/DP alleles given. Each peptide is routed by
+    its length (see ``_MAX_PEPTIDE_MODE_LENGTH``):
 
-    * ``<= _MAX_PEPTIDE_MODE_LENGTH`` (40 aa) -> modo peptido exacto (``-p``):
-      una fila de salida por peptido de entrada, ``sequence`` = el peptido
-      completo tal cual.
-    * ``> _MAX_PEPTIDE_MODE_LENGTH`` -> modo proteina (FASTA, sin ``-p``):
-      NetMHCIIpan desliza internamente una ventana y evalua todos los
-      nucleos de union candidatos dentro del fragmento; puede devolver
-      VARIAS filas por peptido de entrada, cada una con ``sequence`` = el
-      nucleo candidato especifico (mas corto que el fragmento original), no
-      el fragmento completo. Es el uso correcto de la herramienta para
-      fragmentos largos (el modo peptido exacto revienta con "buffer
-      overflow" en el binario para entradas > 55 aa, ver
-      ``_MAX_PEPTIDE_MODE_LENGTH``).
+    * ``<= _MAX_PEPTIDE_MODE_LENGTH`` (40 aa) -> exact-peptide mode (``-p``):
+      one output row per input peptide, with ``sequence`` being the whole
+      peptide verbatim.
+    * ``> _MAX_PEPTIDE_MODE_LENGTH`` -> protein mode (FASTA, without ``-p``):
+      NetMHCIIpan slides a window internally and evaluates every candidate
+      binding core inside the fragment; it may return SEVERAL rows per input
+      peptide, each with ``sequence`` being the specific candidate core
+      (shorter than the original fragment) rather than the whole fragment.
+      This is the correct use of the tool for long fragments (exact-peptide
+      mode crashes with a "buffer overflow" in the binary for inputs longer
+      than 55 aa, see ``_MAX_PEPTIDE_MODE_LENGTH``).
 
     Args:
-        peptides: Peptidos candidatos que superaron la Fase 4. Los mas
-            cortos que el footprint minimo del core de MHC-II (9 aa) se
-            omiten con un warning.
-        output_dir: Carpeta donde persistir el/los .xls crudos devueltos por
-            NetMHCIIpan, para trazabilidad.
-        allele_panel: Alelos HLA-DR/DQ/DP separados por coma sin espacios
-            (formato NetMHCIIpan, ej. ``"DRB1_0101,DRB1_0301"`` o
-            ``"HLA-DQA10501-DQB10201"``), pasados tal cual al flag ``-a``.
-            Por defecto ``IEDB_REFERENCE_PANEL`` (27 alelos); si se
-            necesita cubrir un alelo adicional (ej. especifico de una
-            poblacion de interes), se admite sin problema anexandolo al
-            string por defecto (ver ``--alelo-extra`` en ``pipeline.py``).
-        filename_prefix: Prefijo (tipicamente ``f"{input_stem}_"``) para los
-            .xls crudos persistidos en ``output_dir``. Sin esto, dos
-            corridas seguidas con inputs distintos pisan el mismo archivo
+        peptides: Candidate peptides that passed Phase 4. Those shorter than
+            the minimum MHC-II core footprint (9 aa) are skipped with a
+            warning.
+        output_dir: Directory in which to persist the raw .xls file(s)
+            NetMHCIIpan returns, for traceability.
+        allele_panel: Comma-separated HLA-DR/DQ/DP alleles without spaces
+            (NetMHCIIpan format, e.g. ``"DRB1_0101,DRB1_0301"`` or
+            ``"HLA-DQA10501-DQB10201"``), passed verbatim to the ``-a`` flag.
+            ``IEDB_REFERENCE_PANEL`` (27 alleles) by default; if an additional
+            allele needs covering (one specific to a population of interest,
+            say), it is accepted without trouble by appending it to the
+            default string (see ``--extra-allele`` in ``pipeline.py``).
+        filename_prefix: Prefix (typically ``f"{input_stem}_"``) for the raw
+            .xls files persisted in ``output_dir``. Without it, two successive
+            runs with different inputs overwrite the same file
             (``netmhciipan_raw_peptide_mode.xls``/``..._protein_mode.xls``,
-            sin nombre de accession) -- confirmado como una fuente real de
-            confusion probando multiples PDBs/FASTA seguidos en la misma
+            with no accession in the name) -- confirmed as a real source of
+            confusion while testing several PDBs/FASTAs in a row into the same
             ``outputs/``.
 
     Returns:
-        DataFrame con columnas ``sequence``, ``core_9aa``,
-        ``n_alelos_evaluados``, ``n_alelos_promiscuos``, ``min_rank_el`` y
-        ``veredicto`` (``'Candidato Valido'`` / ``'Rechazado'``). Los alelos
-        invertidos ya estan excluidos de todos estos numeros desde
-        ``_parse_xls`` (ver docstring del modulo), asi que no aparecen en
-        ningun lado de la salida. Vacio si ningun peptido de entrada alcanza
-        la longitud minima.
+        A DataFrame with the columns ``sequence``, ``core_9aa``,
+        ``n_alleles_evaluated``, ``n_alleles_promiscuous``, ``min_rank_el`` and
+        ``verdict`` (``'Valid Candidate'`` / ``'Rejected'``). Inverted
+        alleles are already excluded from all of these numbers in
+        ``_parse_xls`` (see the module docstring), so they appear nowhere in
+        the output. Empty if no input peptide reaches the minimum length.
 
     Raises:
-        ImmunogenicityExecutionError: Si el script local no esta instalado o
-            no es ejecutable, el subproceso falla/excede el timeout, o el
-            formato del .xls de salida no es el esperado.
+        ImmunogenicityExecutionError: If the local script is not installed or
+            not executable, the subprocess fails or exceeds the timeout, or
+            the output .xls is not in the expected format.
     """
     binary = _resolve_binary()
 
@@ -456,7 +452,7 @@ def predict_netmhciipan(
     skipped = len(peptides) - len(valid_peptides)
     if skipped:
         logger.warning(
-            "%d peptido(s) mas cortos que el footprint minimo de MHC-II (%d aa) fueron omitidos.",
+            "%d peptide(s) shorter than the minimum MHC-II footprint (%d aa) were skipped.",
             skipped, _MIN_PEPTIDE_LENGTH,
         )
     if not valid_peptides:
@@ -466,9 +462,9 @@ def predict_netmhciipan(
     long_peptides = [p for p in valid_peptides if len(p) > _MAX_PEPTIDE_MODE_LENGTH]
     if long_peptides:
         logger.info(
-            "%d peptido(s) > %d aa se evaluaran en modo proteina (ventana deslizante interna "
-            "de NetMHCIIpan) para evitar el buffer overflow conocido del modo peptido exacto "
-            "con entradas largas.",
+            "%d peptide(s) > %d aa will be evaluated in protein mode (NetMHCIIpan's own "
+            "internal sliding window) to avoid the known buffer overflow of exact peptide "
+            "mode with long inputs.",
             len(long_peptides), _MAX_PEPTIDE_MODE_LENGTH,
         )
 
@@ -487,7 +483,7 @@ def predict_netmhciipan(
             proc = _run_netmhciipan(
                 binary, ["-p", "-f", str(pep_path)], allele_panel, xls_path, Settings.NETMHCIIPAN_TIMEOUT_SECONDS
             )
-            _require_xls_output(xls_path, proc, mode_desc="modo peptido exacto")
+            _require_xls_output(xls_path, proc, mode_desc="exact peptide mode")
             result_frames.append(_parse_xls(xls_path, n_alleles, allele_names))
             shutil.copyfile(xls_path, output_dir / f"{filename_prefix}netmhciipan_raw_peptide_mode.xls")
 
@@ -495,10 +491,10 @@ def predict_netmhciipan(
             fasta_path = tmp_dir / "fragments.fasta"
             with fasta_path.open("w", encoding="utf-8") as fh:
                 for i, seq in enumerate(long_peptides):
-                    fh.write(f">candidato_{i}\n{seq}\n")
+                    fh.write(f">candidate_{i}\n{seq}\n")
             xls_path = tmp_dir / "protein_mode_output.xls"
             proc = _run_netmhciipan(binary, ["-f", str(fasta_path)], allele_panel, xls_path, Settings.NETMHCIIPAN_TIMEOUT_SECONDS)
-            _require_xls_output(xls_path, proc, mode_desc="modo proteina (ventana deslizante)")
+            _require_xls_output(xls_path, proc, mode_desc="protein mode (sliding window)")
             result_frames.append(_parse_xls(xls_path, n_alleles, allele_names))
             shutil.copyfile(xls_path, output_dir / f"{filename_prefix}netmhciipan_raw_protein_mode.xls")
 
@@ -508,29 +504,30 @@ def predict_netmhciipan(
 
 
 def print_th_report(report_df: pd.DataFrame, allele_panel: str = IEDB_REFERENCE_PANEL) -> None:
-    """Imprime el informe final de promiscuidad T-helper (MHC-II).
+    """Print the final T-helper (MHC-II) promiscuity report.
 
-    Solo lista los peptidos/ventanas con ``veredicto == 'Candidato Valido'``
-    -los rechazados (incluyendo cualquiera que solo hubiera pasado gracias a
-    alelos invertidos) ya fueron descartados por ``_parse_xls`` y no aportan
-    nada a un reporte pensado para sintesis/validacion experimental-. El
-    resumen final si usa el total evaluado como denominador, para que quede
-    claro que proporcion del barrido supero el filtro.
+    It lists only the peptides/windows with ``verdict == 'Valid
+    Candidate'`` -- the rejected ones (including any that would have passed only
+    thanks to inverted alleles) were already discarded by ``_parse_xls`` and
+    contribute nothing to a report meant for synthesis and experimental
+    validation. The closing summary does use the total evaluated as its
+    denominator, so it stays clear what proportion of the sweep passed the
+    filter.
     """
     if report_df.empty:
-        print("No hay peptidos candidatos de la Fase 4 para evaluar contra el panel HLA-DR.")
+        print("There are no Phase 4 candidate peptides to evaluate against the HLA-DR panel.")
         return
 
-    valid_df = report_df[report_df["veredicto"] == "Candidato Valido"]
+    valid_df = report_df[report_df["verdict"] == "Valid Candidate"]
     n_alleles = len([a for a in allele_panel.split(",") if a])
 
     if valid_df.empty:
-        print("Ningun peptido/ventana supero el umbral de promiscuidad T-helper (ver Resumen).")
+        print("No peptide/window passed the T-helper promiscuity threshold (see the Summary).")
     else:
         seq_width = max(20, valid_df["sequence"].str.len().max() + 2)
         columns = [
-            Column("Secuencia", lambda r: r.sequence, seq_width, "<"),
-            Column("Alelos promiscuos", lambda r: str(r.n_alelos_promiscuos), 19, ">"),
+            Column("Sequence", lambda r: r.sequence, seq_width, "<"),
+            Column("Promiscuous alleles", lambda r: str(r.n_alleles_promiscuous), 19, ">"),
             Column("/", lambda r: "/", 1, ">"),
             Column("panel", lambda r, n=n_alleles: str(n), 7, "<"),
             Column("Min %Rank", lambda r: f"{r.min_rank_el:.3f}", 12, ">"),
@@ -538,95 +535,96 @@ def print_th_report(report_df: pd.DataFrame, allele_panel: str = IEDB_REFERENCE_
         print_fixed_width_table(valid_df.itertuples(index=False), columns)
 
     n_ok = len(valid_df)
-    print(f"\nResumen Fase 5: {n_ok}/{len(report_df)} candidato(s) T-helper promiscuo(s) aprobado(s).")
+    print(f"\nPhase 5 summary: {n_ok}/{len(report_df)} promiscuous T-helper candidate(s) approved.")
 
 
 def _deduplicate_protein_mode_windows(traceback_df: pd.DataFrame) -> pd.DataFrame:
-    """Colapsa ventanas redundantes del modo proteina que no aportan informacion nueva.
+    """Collapse redundant protein-mode windows that carry no new information.
 
-    El modo proteina (``predict_netmhciipan``, fragmentos > 40 aa) desliza una
-    ventana de 15 aa un residuo a la vez, asi que un mismo nucleo de union de
-    9 aa suele "ganar" (ser el alelo de mejor %Rank) en varias ventanas
-    consecutivas -no son epitopos distintos, son la misma prediccion vista
-    desde offsets vecinos-. Regla de fusion (acordada explicitamente, NO es
-    solapamiento de posiciones sino coincidencia EXACTA de dos valores):
+    Protein mode (``predict_netmhciipan``, fragments longer than 40 aa) slides
+    a 15 aa window one residue at a time, so the same 9 aa binding core
+    usually "wins" (is the allele with the best %Rank) in several consecutive
+    windows -- these are not distinct epitopes but the same prediction seen
+    from neighbouring offsets. Merge rule (agreed explicitly; it is NOT
+    positional overlap but an EXACT match of two values):
 
-    * Se agrupan las filas por ``(accession, core_9aa, n_alelos_promiscuos)``
-      -mismo nucleo de 9 aa LETRA POR LETRA y misma cuenta de promiscuidad-.
-      De cada grupo con mas de una fila se conserva unicamente la de menor
-      ``min_rank_el`` (el aglutinador mas fuerte); las demas se descartan sin
-      dejar rastro (no se reconstruye ningun fragmento nuevo, se queda tal
-      cual una de las ventanas originales).
-    * Si el core difiere aunque sea en 1 aminoacido, o si la promiscuidad
-      difiere (aunque el core sea identico), las filas NO se fusionan: cada
-      una es una prediccion distinta y ambas se reportan. Esto es deliberado
-      para no perder informacion relevante para sintesis/validacion
-      experimental: dos ventanas con el mismo core pero distinta
-      promiscuidad reflejan una diferencia real en cuantos alelos HLA
-      reconocen ese registro exacto de union.
+    * Rows are grouped by ``(accession, core_9aa, n_alleles_promiscuous)`` --
+      the same 9 aa core LETTER BY LETTER and the same promiscuity count. From
+      each group with more than one row, only the one with the lowest
+      ``min_rank_el`` (the strongest binder) is kept; the rest are discarded
+      without trace (no new fragment is reconstructed, one of the original
+      windows is kept as it is).
+    * If the core differs by even one amino acid, or if the promiscuity
+      differs (even with an identical core), the rows are NOT merged: each is
+      a distinct prediction and both are reported. This is deliberate, so as
+      not to lose information relevant to synthesis and experimental
+      validation: two windows with the same core but different promiscuity
+      reflect a real difference in how many HLA alleles recognize that exact
+      binding register.
 
     Args:
-        traceback_df: Tabla ya trazada a la Fase 3/4 (columnas de
-            ``_traceback_columns``), antes de deduplicar.
+        traceback_df: The table already traced back to Phases 3/4 (the columns
+            of ``_traceback_columns``), before deduplication.
 
     Returns:
-        Mismo esquema que ``traceback_df``, con las filas redundantes
-        colapsadas. Vacio si ``traceback_df`` esta vacio.
+        The same schema as ``traceback_df``, with the redundant rows
+        collapsed. Empty if ``traceback_df`` is empty.
     """
     if traceback_df.empty:
         return traceback_df
 
     best_idx = traceback_df.groupby(
-        ["accession", "core_9aa", "n_alelos_promiscuos"], sort=False
+        ["accession", "core_9aa", "n_alleles_promiscuous"], sort=False
     )["min_rank_el"].idxmin()
     return traceback_df.loc[best_idx].sort_index().reset_index(drop=True)
 
 
 def build_traceback_report(report_df: pd.DataFrame, parent_df: pd.DataFrame) -> pd.DataFrame:
-    """Cruza los 'Candidato Valido' de la Fase 5 con su region de origen en la Fase 3/4.
+    """Match the 'Valid Candidate' rows of Phase 5 with their region of origin in Phases 3/4.
 
-    En modo proteina (fragmentos > ``_MAX_PEPTIDE_MODE_LENGTH``, ver
-    ``predict_netmhciipan``), ``report_df['sequence']`` es un nucleo mas
-    corto que el fragmento de la Fase 3/4 del que proviene (NetMHCIIpan lo
-    obtuvo deslizando una ventana internamente), asi que no hay una relacion
-    1:1 por posicion entre ambas tablas. Para recuperar accession/origen/
-    coordenadas reales se busca cada ``sequence`` de la Fase 5 como
-    subcadena literal dentro de ``parent_df['sequence']`` (la region completa
-    de la union anotada, Fase 3) y se recalcula la posicion absoluta sumando
-    el indice del match al ``start`` original de esa region. En modo peptido
-    exacto (fragmentos cortos) esta busqueda tambien funciona: el match cae
-    en el indice 0 porque ``sequence`` es identica al peptido padre completo.
+    In protein mode (fragments longer than ``_MAX_PEPTIDE_MODE_LENGTH``, see
+    ``predict_netmhciipan``), ``report_df['sequence']`` is a core shorter than
+    the Phase 3/4 fragment it came from (NetMHCIIpan obtained it by sliding a
+    window internally), so there is no 1:1 positional relation between the two
+    tables. To recover the real accession/origin/coordinates, each Phase 5
+    ``sequence`` is sought as a literal substring inside
+    ``parent_df['sequence']`` (the complete region of the annotated union,
+    Phase 3) and the absolute position is recomputed by adding the index of
+    the match to that region's original ``start``. In exact-peptide mode
+    (short fragments) this search also works: the match falls at index 0
+    because ``sequence`` is identical to the whole parent peptide.
 
-    Tras el traceback, las ventanas redundantes del modo proteina se colapsan
-    via ``_deduplicate_protein_mode_windows`` (ver su docstring para la regla
-    exacta de fusion).
+    After the traceback, redundant protein-mode windows are collapsed through
+    ``_deduplicate_protein_mode_windows`` (see its docstring for the exact
+    merge rule).
 
     Args:
-        report_df: Salida de ``predict_netmhciipan`` (incluye rechazados;
-            aqui se filtra a ``veredicto == 'Candidato Valido'``).
-        parent_df: Tabla de la Fase 3/4 (``union_df`` o el ``safe_df`` de
-            Fase 4, que conserva todas sus columnas): debe tener
-            ``accession``, ``start``, ``sequence``, ``origen`` y al menos una
-            columna ``'{motor}_score'`` por region (ver
-            ``_traceback_columns``: el subconjunto exacto de motores presentes
-            varia segun el camino de entrada, no se asume cuales existen).
+        report_df: Output of ``predict_netmhciipan`` (it includes rejected
+            rows; here it is filtered to ``verdict == 'Valid Candidate'``).
+        parent_df: The Phase 3/4 table (``union_df``, or Phase 4's
+            ``safe_df``, which keeps all its columns): it must hold
+            ``accession``, ``start``, ``sequence``, ``origin`` and at least one
+            ``'{engine}_score'`` column per region (see
+            ``_traceback_columns``: the exact subset of engines present varies
+            with the input route, and no assumption is made about which
+            exist).
 
     Returns:
-        DataFrame con columnas ``_TRACEBACK_BASE_COLUMNS`` mas
-        ``'{motor}_score'`` por cada motor presente en ``parent_df`` (una
-        fila por match candidato-region no redundante; normalmente 1:1, pero
-        si el mismo nucleo aparece en mas de una region de ``parent_df`` se
-        reporta una fila por cada una en vez de elegir arbitrariamente). Los
-        candidatos que no se logran ubicar en ninguna region padre (no
-        deberia ocurrir en condiciones normales) se omiten con un warning en
-        el log, para no reportar coordenadas inventadas.
+        A DataFrame with the ``_TRACEBACK_BASE_COLUMNS`` plus one
+        ``'{engine}_score'`` for each engine present in ``parent_df`` (one row
+        per non-redundant candidate/region match; normally 1:1, but if the same
+        core appears in more than one region of ``parent_df``, one row is
+        reported for each rather than choosing arbitrarily). Candidates that
+        cannot be placed in any parent region (which should not happen under
+        normal conditions) are skipped with a warning in the log, so that no
+        invented coordinates are reported.
     """
     columns = _traceback_columns(parent_df)
 
     if report_df.empty or parent_df.empty:
         return pd.DataFrame(columns=columns)
 
-    valid_df = report_df[report_df["veredicto"] == "Candidato Valido"]
+    valid_df = report_df[report_df["verdict"] == "Valid Candidate"]
     if valid_df.empty:
         return pd.DataFrame(columns=columns)
 
@@ -637,8 +635,8 @@ def build_traceback_report(report_df: pd.DataFrame, parent_df: pd.DataFrame) -> 
         matches = parent_df[parent_df["sequence"].str.contains(candidate.sequence, regex=False, na=False)]
         if matches.empty:
             logger.warning(
-                "No se pudo trazar el candidato '%s' de vuelta a ninguna region de la Fase 3/4; "
-                "se omite del reporte final enriquecido.",
+                "Candidate '%s' could not be traced back to any Phase 3/4 region; "
+                "it is left out of the final enriched report.",
                 candidate.sequence,
             )
             continue
@@ -652,10 +650,10 @@ def build_traceback_report(report_df: pd.DataFrame, parent_df: pd.DataFrame) -> 
                 "core_9aa": candidate.core_9aa,
                 "start": start_real,
                 "end": end_real,
-                "origen": parent.origen,
-                "n_alelos_promiscuos": candidate.n_alelos_promiscuos,
+                "origin": parent.origin,
+                "n_alleles_promiscuous": candidate.n_alleles_promiscuous,
                 "promiscuous_alleles": candidate.promiscuous_alleles,
-                "n_alelos_evaluados": candidate.n_alelos_evaluados,
+                "n_alleles_evaluated": candidate.n_alleles_evaluated,
                 "min_rank_el": candidate.min_rank_el,
             }
             for score_col in score_columns:
@@ -666,47 +664,49 @@ def build_traceback_report(report_df: pd.DataFrame, parent_df: pd.DataFrame) -> 
     return _deduplicate_protein_mode_windows(traceback_df)
 
 
-# Resaltado ANSI (negrita + amarillo) del nucleo de 9 aa dentro de la
-# columna de secuencia F5 en ``print_traceback_table``. Solo afecta la
-# impresion en terminal, nunca el CSV persistido. Un solo color: no hace
-# falta distinguir invertidos porque ``core_9aa`` (ver ``_parse_xls``) nunca
-# proviene de un alelo invertido -se excluyen desde el calculo, no se
-# resaltan de otro color en la salida-.
+# ANSI highlighting (bold plus yellow) of the 9 aa core inside the F5 sequence
+# column in ``print_traceback_table``. It affects terminal printing only,
+# never the persisted CSV. A single colour: there is no need to distinguish
+# inverted alleles, because ``core_9aa`` (see ``_parse_xls``) never comes from
+# one -- they are excluded at the computation stage rather than highlighted in
+# a different colour in the output.
 _CORE_ANSI_START = "\033[1;33m"
 _CORE_ANSI_END = "\033[0m"
 
 
 def _core_span_in_sequence(sequence: str, core: str) -> Optional[Tuple[int, int]]:
-    """Ubica el rango ``[start, end)`` de ``sequence`` que corresponde a ``core``.
+    """Locate the ``[start, end)`` range of ``sequence`` that corresponds to ``core``.
 
-    ``core`` no siempre es una subcadena LITERAL de ``sequence`` -- NetMHCpan
-    lo construye alineando un nucleo teorico de 9 aa contra la ventana real,
-    y esa alineacion puede tener:
+    ``core`` is not always a LITERAL substring of ``sequence`` -- NetMHCpan
+    builds it by aligning a theoretical 9 aa core against the real window, and
+    that alignment may hold:
 
-    * Una insercion marcada con un guion literal (ventanas <9 aa, ej.
-      ``FTP-PHGGL`` para la secuencia de 8 aa ``FTPPHGGL``): el guion nunca
-      aparece en ``sequence``, asi que buscarlo como substring literal falla.
-    * Una delecion SIN marcar (ventanas >9 aa, ej. core ``FFPDHQLAF`` para la
-      secuencia de 11 aa ``FFPDHQLDPAF``: NetMHCpan omite 2 residuos del medio
-      sin dejar ningun caracter que indique el hueco): tambien falla como
-      substring literal, aunque las letras de ``core`` SI aparecen todas en
-      ``sequence``, en el mismo orden, solo que no consecutivas.
+    * An insertion marked with a literal hyphen (windows shorter than 9 aa,
+      e.g. ``FTP-PHGGL`` for the 8 aa sequence ``FTPPHGGL``): the hyphen never
+      appears in ``sequence``, so searching for it as a literal substring
+      fails.
+    * An UNMARKED deletion (windows longer than 9 aa, e.g. the core
+      ``FFPDHQLAF`` for the 11 aa sequence ``FFPDHQLDPAF``: NetMHCpan omits
+      two residues from the middle without leaving any character to mark the
+      gap): this also fails as a literal substring, even though the letters of
+      ``core`` DO all appear in ``sequence``, in the same order, merely not
+      consecutively.
 
-    En ambos casos se resuelve con el mismo mecanismo: se quita cualquier
-    guion de ``core`` y se buscan sus letras como SUBSECUENCIA (mismo orden,
-    saltos permitidos) dentro de ``sequence``, de izquierda a derecha sin
-    retroceder. El rango devuelto va de la primera a la ultima letra
-    calzada, INCLUYENDO los residuos intermedios que el core se salta -- se
-    resalta el tramo completo de interaccion, no solo las letras exactas del
-    core (mas legible en terminal que un resaltado discontinuo, y para el
-    caso de guion el tramo termina siendo ``sequence`` completa, que es
-    ademas la lectura correcta: en una ventana de 8 aa el nucleo ocupa
-    practicamente todo el peptido).
+    Both cases are resolved by the same mechanism: any hyphen is stripped from
+    ``core`` and its letters are sought as a SUBSEQUENCE (same order, gaps
+    allowed) inside ``sequence``, left to right without backtracking. The
+    range returned runs from the first matched letter to the last, INCLUDING
+    the intervening residues the core skips -- the full interaction stretch is
+    highlighted rather than only the core's exact letters (more legible in a
+    terminal than a discontinuous highlight, and in the hyphen case the
+    stretch ends up being the whole of ``sequence``, which is also the correct
+    reading: in an 8 aa window the core occupies practically the entire
+    peptide).
 
-    Devuelve ``None`` si no se pudo alinear ninguna letra (no deberia pasar
-    en la practica: ``core`` siempre proviene del mismo alelo/ventana que
-    ``sequence``, nunca de un alelo invertido -ver docstring de clase-, pero
-    se maneja por robustez).
+    Returns ``None`` if no letter could be aligned (which should not happen in
+    practice: ``core`` always comes from the same allele/window as
+    ``sequence``, never from an inverted allele -- see the class docstring --
+    but it is handled for robustness).
     """
     core_letters = core.replace("-", "")
     if not core_letters:
@@ -723,119 +723,119 @@ def _core_span_in_sequence(sequence: str, core: str) -> Optional[Tuple[int, int]
 
 
 def print_traceback_table(traceback_df: pd.DataFrame, require_exact_core: bool = False) -> None:
-    """Imprime la tabla de candidatos validos enriquecida con su traceback a la Fase 3.
+    """Print the table of valid candidates, enriched with their traceback to Phase 3.
 
-    El nucleo de union de 9 aa se resalta en color directamente dentro de la
-    columna de secuencia F5, para ubicarlo de un vistazo sin cruzar a la
-    columna 'Core (9 aa)'.
+    The 9 aa binding core is highlighted in colour directly inside the F5
+    sequence column, so it can be located at a glance without crossing to the
+    'Core (9 aa)' column.
 
-    El color se inyecta DESPUES de que ``pandas`` ya formateo y alineo toda
-    la tabla como texto plano (``to_string()``), nunca antes: los codigos
-    ANSI no ocupan espacio visible en la terminal pero SI cuentan para
-    ``len()``, asi que insertarlos en las celdas antes de formatear
-    desalinea el ancho de columna que calcula pandas (confirmado
-    empiricamente: una celda coloreada mas corta que sus vecinas en texto
-    plano se ve como la mas larga para pandas, y descoloca toda la columna
-    y las que le siguen a la derecha). En vez de eso, se ubica la posicion
-    exacta del core dentro de cada linea ya formateada -buscando primero
-    dentro de que rango de esa linea cae la secuencia F5, para no confundir
-    el match con la propia columna 'Core (9 aa)' si contiene el mismo texto-
-    y se inyecta el color ahi, sin anadir ni quitar ningun caracter visible.
+    The colour is injected AFTER ``pandas`` has already formatted and aligned
+    the whole table as plain text (``to_string()``), never before: ANSI codes
+    take up no visible space in the terminal but DO count towards ``len()``,
+    so inserting them into the cells before formatting throws off the column
+    width pandas computes (confirmed empirically: a coloured cell that is
+    shorter than its neighbours in plain text looks like the longest one to
+    pandas, and knocks the whole column and those to its right out of place).
+    Instead, the core's exact position inside each already-formatted line is
+    located -- first finding which range of that line the F5 sequence falls
+    in, so the match is not confused with the 'Core (9 aa)' column itself if
+    it holds the same text -- and the colour is injected there, without adding
+    or removing any visible character.
 
     Args:
-        require_exact_core: Controla COMO se busca el core dentro de F5, y la
-            diferencia tiene una razon biologica real (no es solo un ajuste
-            visual):
+        require_exact_core: Controls HOW the core is sought inside F5, and the
+            difference has a real biological reason (it is not merely a visual
+            adjustment):
 
-            * ``False`` (default, Fase 5/MHC-II): usa ``_core_span_in_sequence``
-              (subsecuencia, permite huecos). NetMHCIIpan tiene groove ABIERTO
-              en los dos extremos -- el core de 9 aa que encuentra es siempre
-              un tramo REAL y contiguo dentro de F5 (nunca necesita insertar
-              ni borrar residuos, solo elige el mejor registro de 9 aa dentro
-              del peptido dado), asi que el resaltado sigue siendo parcial y
-              con significado real: lo que queda sin colorear es flanco
-              genuino, no un artefacto.
-            * ``True`` (Fase 5b/MHC-I): usa ``sequence.find(core)`` LITERAL,
-              sin fallback -- NetMHCpan tiene groove CERRADO en los dos
-              extremos, asi que F5 y el core teorico de 9 aa casi nunca
-              coinciden para ventanas de 8/10/11 aa (core con guion insertado
-              o con 1-2 residuos borrados del medio, ver
-              ``_core_span_in_sequence``). Confirmado empiricamente: el
-              fallback por subsecuencia terminaba resaltando el 100% de F5 en
-              TODOS los casos de MHC-I (los huecos/borrados de NetMHCpan
-              nunca tocan las posiciones de anclaje P1/PΩ, que son los dos
-              extremos del peptido -- asi que la primera y ultima letra
-              siempre calzan en el borde, y el resaltado ya no distinguia
-              nada). Con ``True``, solo se colorea cuando F5 es exactamente
-              un 9-mero (core = F5 letra por letra); los 8/10/11-meros
-              quedan sin colorear -- correcto, ahi no hay "nucleo dentro de
-              flanco" que resaltar, todo el peptido corto ES el nucleo.
+            * ``False`` (default, Phase 5/MHC-II): uses
+              ``_core_span_in_sequence`` (subsequence, gaps allowed).
+              NetMHCIIpan has an OPEN groove at both ends -- the 9 aa core it
+              finds is always a REAL, contiguous stretch inside F5 (it never
+              needs to insert or delete residues, it merely picks the best 9 aa
+              register inside the given peptide), so the highlight remains
+              partial and meaningful: what is left uncoloured is genuine
+              flank, not an artefact.
+            * ``True`` (Phase 5b/MHC-I): uses a LITERAL ``sequence.find(core)``
+              with no fallback -- NetMHCpan has a CLOSED groove at both ends,
+              so F5 and the theoretical 9 aa core almost never coincide for
+              8/10/11 aa windows (a core with an inserted hyphen, or with one
+              or two residues deleted from the middle, see
+              ``_core_span_in_sequence``). Confirmed empirically: the
+              subsequence fallback ended up highlighting 100% of F5 in EVERY
+              MHC-I case (NetMHCpan's gaps and deletions never touch the P1/PΩ
+              anchor positions, which are the peptide's two ends, so the first
+              and last letter always match at the edge and the highlight no
+              longer distinguished anything). With ``True``, colour is applied
+              only when F5 is exactly a 9-mer (core = F5 letter by letter);
+              the 8/10/11-mers are left uncoloured -- which is correct, as
+              there is no "core within flank" to highlight there: the whole
+              short peptide IS the core.
 
-    Cuando la corrida cubre varias proteinas de entrada (FASTA multi-registro,
-    p. ej. ``inputs/MonkeyPox/mpxv_targets.fasta`` con 6 accessions),
-    las filas se ordenan por ``accession``/``start`` -en vez de dejarlas en
-    el orden interno de ``predict_netmhciipan`` (peptidos cortos en modo
-    exacto primero, largos despues, sin relacion con el orden de las
-    proteinas de entrada)- y se imprime una linea separadora cada vez que
-    cambia el accession, para que cada proteina se lea como un bloque
-    propio en vez de una lista continua.
+    When a run covers several input proteins (a multi-record FASTA, e.g.
+    ``inputs/MonkeyPox/mpxv_targets.fasta`` with six accessions), the rows are
+    sorted by ``accession``/``start`` -- rather than left in
+    ``predict_netmhciipan``'s internal order (short peptides in exact mode
+    first, long ones afterwards, unrelated to the order of the input proteins)
+    -- and a separator line is printed whenever the accession changes, so each
+    protein reads as a block of its own instead of one continuous list.
 
-    Columna ``NetCleave`` condicional: esta misma funcion se reusa para Fase 5
-    (MHC-II, nunca corre NetCleave) y Fase 5b (MHC-I, si lo corre) -- la
-    columna solo se agrega si ``traceback_df`` trae ``netcleave_c_term_match``
-    (la anota ``netcleave_engine.annotate_cterm_cleavage`` ANTES de llamar a
-    esta funcion, ver ``pipeline.fase_5b_tc_promiscuidad``), asi que en Fase 5
-    la tabla queda igual que antes.
+    Conditional ``NetCleave`` column: this same function is reused for Phase 5
+    (MHC-II, which never runs NetCleave) and Phase 5b (MHC-I, which does) --
+    the column is added only if ``traceback_df`` carries
+    ``netcleave_c_term_match`` (annotated by
+    ``netcleave_engine.annotate_cterm_cleavage`` BEFORE this function is
+    called, see ``pipeline.phase_5b_tc_promiscuity``), so in Phase 5 the table
+    looks exactly as it did before.
 
-    Columna ``Cobertura pob.`` (tambien condicional, misma logica): aparece
-    si ``traceback_df`` trae ``population_coverage_pct`` (anotada por
-    ``src.engines.population_coverage.annotate_population_coverage`` en
-    ambas fases). ``'-'`` si el candidato no tiene ningun alelo promiscuo con
-    frecuencia conocida (ver docstring de ese modulo para los huecos de
-    datos conocidos), no si la columna en si esta ausente.
+    Conditional ``Pop. coverage`` column (same logic): it appears if
+    ``traceback_df`` carries ``population_coverage_pct`` (annotated by
+    ``src.engines.population_coverage.annotate_population_coverage`` in both
+    phases). ``'-'`` means the candidate has no promiscuous allele with a
+    known frequency (see that module's docstring for the known data gaps), not
+    that the column itself is absent.
     """
     if traceback_df.empty:
-        print("No hay candidatos validos con traceback a la Fase 3 para mostrar.")
+        print("There are no valid candidates with a traceback to Phase 3 to show.")
         return
 
     display_df = traceback_df.sort_values(["accession", "start"]).reset_index(drop=True)
-    display_df["Promiscuidad"] = (
-        display_df["n_alelos_promiscuos"].astype(str) + "/" + display_df["n_alelos_evaluados"].astype(str)
+    display_df["Promiscuity"] = (
+        display_df["n_alleles_promiscuous"].astype(str) + "/" + display_df["n_alleles_evaluated"].astype(str)
     )
     has_netcleave = "netcleave_c_term_match" in display_df.columns
     if has_netcleave:
-        display_df["NetCleave"] = display_df["netcleave_c_term_match"].map({True: "Si", False: "No"})
+        display_df["NetCleave"] = display_df["netcleave_c_term_match"].map({True: "Yes", False: "No"})
     has_coverage = "population_coverage_pct" in display_df.columns
     if has_coverage:
-        display_df["Cobertura pob."] = display_df["population_coverage_pct"].apply(
+        display_df["Pop. coverage"] = display_df["population_coverage_pct"].apply(
             lambda v: f"{v:.1f}%" if pd.notna(v) else "-"
         )
     display_df = display_df.rename(
         columns={
             "accession": "Accession",
-            "sequence_f5": "15-mero/peptido (Secuencia F5)",
+            "sequence_f5": "15-mer/peptide (F5 sequence)",
             "core_9aa": "Core (9 aa)",
             "start": "Start",
             "end": "End",
-            "origen": "Origen",
+            "origin": "Origin",
             "min_rank_el": "Min %Rank",
         }
     )
-    seq_col = "15-mero/peptido (Secuencia F5)"
+    seq_col = "15-mer/peptide (F5 sequence)"
     core_col = "Core (9 aa)"
     columns_order = [
         "Accession", seq_col, core_col, "Start", "End",
-        "Origen", "Promiscuidad", "Min %Rank",
+        "Origin", "Promiscuity", "Min %Rank",
     ]
     if has_netcleave:
         columns_order.append("NetCleave")
     if has_coverage:
-        columns_order.append("Cobertura pob.")
+        columns_order.append("Pop. coverage")
     display_df = display_df[columns_order].reset_index(drop=True)
 
-    # max_colwidth=None desactiva el truncado con '...' de pandas: con el
-    # texto truncado, la busqueda de la secuencia completa dentro de la
-    # linea (mas abajo) fallaria y se perderia el resaltado.
+    # max_colwidth=None disables pandas' '...' truncation: with the text
+    # truncated, the search for the full sequence inside the line (further
+    # down) would fail and the highlight would be lost.
     lines = display_df.to_string(index=False, max_colwidth=None).split("\n")
     header_line = lines[0]
     separator = "-" * len(header_line)

@@ -1,13 +1,12 @@
-"""Tests de la Fase 6b (src/engines/conservation_engine.py): amplitud de conservacion.
+"""Tests of Phase 6b (src/engines/conservation_engine.py): breadth of conservation.
 
-Cubre las funciones puras: amplitud por query (``_panel_breadth_by_query``,
-analoga a ``_max_identity_by_query`` de blast_engine pero contando secuencias
-DISTINTAS del panel matcheadas, no solo el mejor hit), conteo de secuencias
-del panel (``_count_panel_sequences``) y hash de cache por contenido
-(``_panel_cache_dir``). ``ensure_panel_db``/``run_conservation_filter`` en si
-dependen de los binarios reales 'makeblastdb'/'blastp', fuera del alcance de
-un test unitario (mismo criterio que ``run_blastp_filter`` en
-test_blast_engine.py).
+It covers the pure functions: breadth per query (``_panel_breadth_by_query``,
+analogous to blast_engine's ``_max_identity_by_query`` but counting the DISTINCT
+panel sequences matched rather than the best hit alone), the count of panel
+sequences (``_count_panel_sequences``) and the content-based cache hash
+(``_panel_cache_dir``). ``ensure_panel_db``/``run_conservation_filter`` themselves
+depend on the real 'makeblastdb'/'blastp' binaries, outside the scope of a unit
+test (the same criterion as ``run_blastp_filter`` in test_blast_engine.py).
 """
 
 from pathlib import Path
@@ -28,7 +27,7 @@ from src.engines.conservation_engine import (
 )
 
 
-# --- _panel_breadth_by_query: amplitud (secuencias distintas del panel) --------------
+# --- _panel_breadth_by_query: breadth (distinct panel sequences) ---------------------
 
 
 def _hit(qidx, sseqid, pident, length):
@@ -39,19 +38,19 @@ def _hit(qidx, sseqid, pident, length):
     }
 
 
-def test_hits_vacio_devuelve_serie_vacia():
+def test_empty_hits_return_an_empty_series():
     result = _panel_breadth_by_query(pd.DataFrame(), pd.Series(dtype=int), identity_threshold=90.0, min_query_coverage=0.9)
     assert result.empty
 
 
-def test_cuenta_secuencias_distintas_no_solo_el_mejor_hit():
-    # 3 cepas del panel matchean el mismo candidato (mismo qseqid), cada una
-    # con un sseqid distinto -- a diferencia de max_pident, aca importa
-    # CUANTAS cepas distintas matchean, no solo la mejor.
+def test_counts_distinct_sequences_not_just_the_best_hit():
+    # Three panel strains match the same candidate (the same qseqid), each with a
+    # different sseqid -- unlike max_pident, what matters here is HOW MANY
+    # distinct strains match, not merely the best.
     hits = pd.DataFrame([
-        _hit(0, "cepa_A", pident=95.0, length=20),
-        _hit(0, "cepa_B", pident=92.0, length=20),
-        _hit(0, "cepa_C", pident=100.0, length=20),
+        _hit(0, "strain_A", pident=95.0, length=20),
+        _hit(0, "strain_B", pident=92.0, length=20),
+        _hit(0, "strain_C", pident=100.0, length=20),
     ])
     query_lengths = pd.Series({0: 20})
 
@@ -60,10 +59,10 @@ def test_cuenta_secuencias_distintas_no_solo_el_mejor_hit():
     assert result["peptide_0"] == 3
 
 
-def test_hits_bajo_el_umbral_de_identidad_no_cuentan():
+def test_hits_below_the_identity_threshold_do_not_count():
     hits = pd.DataFrame([
-        _hit(0, "cepa_A", pident=95.0, length=20),
-        _hit(0, "cepa_B", pident=50.0, length=20),  # bajo el umbral, no cuenta
+        _hit(0, "strain_A", pident=95.0, length=20),
+        _hit(0, "strain_B", pident=50.0, length=20),  # below the threshold, it does not count
     ])
     query_lengths = pd.Series({0: 20})
 
@@ -72,23 +71,23 @@ def test_hits_bajo_el_umbral_de_identidad_no_cuentan():
     assert result["peptide_0"] == 1
 
 
-def test_hits_con_cobertura_insuficiente_no_cuentan():
-    # Mismo criterio anti-ruido que _max_identity_by_query: un fragmento
-    # minusculo 100% identico no cuenta si no cubre lo suficiente del candidato.
-    hits = pd.DataFrame([_hit(0, "cepa_A", pident=100.0, length=5)])
-    query_lengths = pd.Series({0: 20})  # cobertura 5/20 = 0.25
+def test_hits_with_insufficient_coverage_do_not_count():
+    # The same anti-noise criterion as _max_identity_by_query: a minuscule
+    # fragment at 100% identity does not count if it does not cover enough of the candidate.
+    hits = pd.DataFrame([_hit(0, "strain_A", pident=100.0, length=5)])
+    query_lengths = pd.Series({0: 20})  # coverage 5/20 = 0.25
 
     result = _panel_breadth_by_query(hits, query_lengths, identity_threshold=90.0, min_query_coverage=0.9)
 
     assert result.empty
 
 
-def test_mismo_sseqid_repetido_cuenta_una_sola_vez():
-    # Dos alineamientos distintos contra la MISMA secuencia del panel
-    # (p. ej. dos regiones locales) no deben inflar la amplitud.
+def test_the_same_repeated_sseqid_counts_only_once():
+    # Two different alignments against the SAME panel sequence (two local
+    # regions, say) must not inflate the breadth.
     hits = pd.DataFrame([
-        _hit(0, "cepa_A", pident=95.0, length=20),
-        _hit(0, "cepa_A", pident=98.0, length=20),
+        _hit(0, "strain_A", pident=95.0, length=20),
+        _hit(0, "strain_A", pident=98.0, length=20),
     ])
     query_lengths = pd.Series({0: 20})
 
@@ -99,9 +98,9 @@ def test_mismo_sseqid_repetido_cuenta_una_sola_vez():
 
 def test_multiples_queries_independientes():
     hits = pd.DataFrame([
-        _hit(0, "cepa_A", pident=95.0, length=10),
-        _hit(0, "cepa_B", pident=91.0, length=10),
-        _hit(1, "cepa_A", pident=100.0, length=3),  # cobertura insuficiente para query 1
+        _hit(0, "strain_A", pident=95.0, length=10),
+        _hit(0, "strain_B", pident=91.0, length=10),
+        _hit(1, "strain_A", pident=100.0, length=3),  # insufficient coverage for query 1
     ])
     query_lengths = pd.Series({0: 10, 1: 15})
 
@@ -116,7 +115,7 @@ def test_multiples_queries_independientes():
 
 def test_count_panel_sequences(tmp_path):
     panel = tmp_path / "panel.fasta"
-    panel.write_text(">cepa_A\nMKV\n>cepa_B\nMKL\n>cepa_C\nMKT\n")
+    panel.write_text(">strain_A\nMKV\n>strain_B\nMKL\n>strain_C\nMKT\n")
 
     assert _count_panel_sequences(panel) == 3
 
@@ -128,34 +127,34 @@ def test_count_panel_sequences_vacio(tmp_path):
     assert _count_panel_sequences(panel) == 0
 
 
-# --- _panel_cache_dir: hash por CONTENIDO, no por ruta --------------------------------
+# --- _panel_cache_dir: a hash by CONTENT, not by path --------------------------------
 
 
-def test_mismo_contenido_mismo_cache_dir(tmp_path):
+def test_same_content_same_cache_dir(tmp_path):
     panel_a = tmp_path / "a.fasta"
     panel_b = tmp_path / "b.fasta"
-    panel_a.write_text(">cepa_A\nMKV\n")
-    panel_b.write_text(">cepa_A\nMKV\n")  # mismo contenido, ruta distinta
+    panel_a.write_text(">strain_A\nMKV\n")
+    panel_b.write_text(">strain_A\nMKV\n")  # same content, different path
 
     assert _panel_cache_dir(panel_a) == _panel_cache_dir(panel_b)
 
 
-def test_contenido_distinto_cache_dir_distinto(tmp_path):
+def test_different_content_different_cache_dir(tmp_path):
     panel_a = tmp_path / "a.fasta"
     panel_b = tmp_path / "b.fasta"
-    panel_a.write_text(">cepa_A\nMKV\n")
-    panel_b.write_text(">cepa_A\nMKW\n")  # un residuo distinto
+    panel_a.write_text(">strain_A\nMKV\n")
+    panel_b.write_text(">strain_A\nMKW\n")  # one residue different
 
     assert _panel_cache_dir(panel_a) != _panel_cache_dir(panel_b)
 
 
-# --- _query_position_coverage / _detect_terminal_trim: acantilado de cobertura terminal --
+# --- _query_position_coverage / _detect_terminal_trim: terminal coverage cliff ----------
 
 
-def test_query_position_coverage_calcula_fraccion_por_posicion():
-    # 2 hits: uno cubre todo (0-13), otro deja fuera los ultimos 2 residuos (0-11).
-    hits = pd.DataFrame([_hit(0, "cepa_A", pident=95.0, length=14), _hit(0, "cepa_B", pident=95.0, length=14)])
-    hits.loc[1, "qend"] = 12  # 1-indexado inclusive -> cubre 0-indexado 0-11
+def test_query_position_coverage_computes_the_fraction_per_position():
+    # 2 hits: one covers it all (0-13), the other leaves the last 2 residues out (0-11).
+    hits = pd.DataFrame([_hit(0, "strain_A", pident=95.0, length=14), _hit(0, "strain_B", pident=95.0, length=14)])
+    hits.loc[1, "qend"] = 12  # 1-indexed inclusive -> covers 0-indexed 0-11
 
     coverage = _query_position_coverage(hits, length=14)
 
@@ -164,9 +163,9 @@ def test_query_position_coverage_calcula_fraccion_por_posicion():
     assert coverage[13] == pytest.approx(0.5)
 
 
-def test_detect_terminal_trim_detecta_cola_no_nativa():
-    # Nucleo solido (12 residuos al 100%) + cola de 2 residuos casi sin cobertura,
-    # exactamente el patron real verificado en 4XAW (gp41 MPER + cola de cristalizacion).
+def test_detect_terminal_trim_spots_a_non_native_tail():
+    # A solid core (12 residues at 100%) plus a tail of 2 residues with almost no
+    # coverage, exactly the real pattern verified in 4XAW (gp41 MPER plus a crystallization tail).
     coverage = np.array([1.0] * 12 + [0.01, 0.0])
 
     trim = _detect_terminal_trim(coverage)
@@ -174,42 +173,42 @@ def test_detect_terminal_trim_detecta_cola_no_nativa():
     assert trim == (0, 11)
 
 
-def test_detect_terminal_trim_ignora_caida_gradual_sin_acantilado():
-    # Declive gradual (variabilidad normal de un panel de cepas real), sin
-    # acantilado limpio: no debe dispararse.
+def test_detect_terminal_trim_ignores_a_gradual_decline_with_no_cliff():
+    # A gradual decline (the normal variability of a real strain panel), without a
+    # clean cliff: it must not fire.
     coverage = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.4, 0.3, 0.2])
 
     assert _detect_terminal_trim(coverage) is None
 
 
-def test_detect_terminal_trim_ignora_un_unico_residuo_ruidoso():
-    # Un solo residuo con cobertura baja en el extremo no basta (se exige un
-    # tramo contiguo de al menos 2), para no sobre-disparar por ruido puntual.
+def test_detect_terminal_trim_ignores_a_single_noisy_residue():
+    # A single residue with low coverage at the end is not enough (a contiguous
+    # stretch of at least 2 is required), so as not to over-fire on spot noise.
     coverage = np.array([1.0] * 10 + [0.0])
 
     assert _detect_terminal_trim(coverage) is None
 
 
 def test_detect_terminal_trim_ignora_nucleo_interior_mediocre():
-    # Extremo con caida real, pero el "nucleo" tampoco tiene cobertura alta:
-    # no es el patron de cola no nativa, es una señal debil en general.
+    # An end with a real drop, but the "core" does not have high coverage either:
+    # this is not the non-native tail pattern, it is a weak signal in general.
     coverage = np.array([0.5] * 10 + [0.0, 0.0])
 
     assert _detect_terminal_trim(coverage) is None
 
 
-def test_run_conservation_filter_detect_terminal_trim_es_opt_in(tmp_path, monkeypatch):
-    # Mismo patron de cobertura que test_detect_terminal_trim_detecta_cola_no_nativa
-    # (nucleo solido de 12 + cola de 2 residuos sin cobertura), pero end-to-end a
-    # traves de run_conservation_filter: por defecto (detect_terminal_trim=False,
-    # el valor que usan los bloques HTL/CTL en pipeline.py) NO debe anotar nada,
-    # aunque el patron dispararia. Solo detect_terminal_trim=True (bloque B-cell)
-    # debe poblar las columnas.
+def test_run_conservation_filter_detect_terminal_trim_is_opt_in(tmp_path, monkeypatch):
+    # The same coverage pattern as test_detect_terminal_trim_spots_a_non_native_tail
+    # (a solid core of 12 plus a tail of 2 residues without coverage), but end to
+    # end through run_conservation_filter: by default (detect_terminal_trim=False,
+    # the value the HTL/CTL blocks use in pipeline.py) it must annotate NOTHING,
+    # even though the pattern would fire. Only detect_terminal_trim=True (the
+    # B-cell block) must populate the columns.
     seq = "WFDITNWLWYIKKK"  # 14 aa
-    # 19 hits solo cubren el nucleo (0-11); 1 unico hit cubre la cola tambien
-    # (ruido residual, igual que el patron real de 4XAW) -- cobertura en la
-    # cola = 1/20 = 5%, por debajo de _TERMINAL_TRIM_LOW_COVERAGE.
-    hits = pd.DataFrame([_hit(0, f"cepa_{i}", pident=95.0, length=12 if i < 19 else 14) for i in range(20)])
+    # 19 hits cover the core alone (0-11); a single hit covers the tail as well
+    # (residual noise, as in 4XAW's real pattern) -- coverage in the tail =
+    # 1/20 = 5%, below _TERMINAL_TRIM_LOW_COVERAGE.
+    hits = pd.DataFrame([_hit(0, f"strain_{i}", pident=95.0, length=12 if i < 19 else 14) for i in range(20)])
     hits.loc[hits.index < 19, "qend"] = 12
     hits.loc[hits.index >= 19, "qend"] = 14
 
@@ -228,29 +227,29 @@ def test_run_conservation_filter_detect_terminal_trim_es_opt_in(tmp_path, monkey
     assert trimmed_result.loc[0, "conservation_pct_native_core"] > trimmed_result.loc[0, "conservation_pct"]
 
 
-def test_detect_terminal_trim_candidato_nativo_no_dispara():
-    # Control negativo real del panel (candidato B-cell nativo de gp120):
-    # cobertura uniformemente alta en todo el candidato.
+def test_detect_terminal_trim_does_not_fire_on_a_native_candidate():
+    # A real negative control from the panel (a native B-cell candidate of gp120):
+    # uniformly high coverage across the whole candidate.
     coverage = np.array([0.95] * 13)
 
     assert _detect_terminal_trim(coverage) is None
 
 
-def test_detect_terminal_trim_ignora_region_hipervariable_larga():
-    # Regresion real encontrada al verificar contra el panel LANL/CATNAP:
-    # candidato nativo 312-324 de gp120 (3NGB), region hipervariable del
-    # CD4bs. 5 residuos casi universales + 8 con cobertura uniformemente baja
-    # (~5-6%, no ~0%): un tramo de baja cobertura MAS LARGO que
-    # _TERMINAL_TRIM_MAX_RUN es variabilidad biologica real, no una cola
-    # corta de cristalizacion/clonaje, y no debe recortarse.
+def test_detect_terminal_trim_ignores_a_long_hypervariable_region():
+    # A real regression found while checking against the LANL/CATNAP panel:
+    # the native candidate 312-324 of gp120 (3NGB), a hypervariable region of the
+    # CD4bs. Five nearly universal residues plus eight with uniformly low coverage
+    # (about 5-6%, not about 0%): a low-coverage stretch LONGER than
+    # _TERMINAL_TRIM_MAX_RUN is real biological variability, not a short
+    # crystallization/cloning tail, and must not be trimmed.
     coverage = np.array([0.99, 0.99, 0.99, 0.99, 0.99, 0.05, 0.06, 0.06, 0.06, 0.06, 0.06, 0.05, 0.05])
 
     assert _detect_terminal_trim(coverage) is None
 
 
-def test_detect_terminal_trim_respeta_el_tope_superior_en_el_extremo_correcto():
-    # Cola de baja cobertura de exactamente _TERMINAL_TRIM_MAX_RUN (5) SI
-    # cuenta (limite inclusive), pero un residuo mas ya no.
+def test_detect_terminal_trim_respects_the_upper_cap_at_the_right_end():
+    # A low-coverage tail of exactly _TERMINAL_TRIM_MAX_RUN (5) DOES count (the
+    # limit is inclusive), but one residue more no longer does.
     coverage_ok = np.array([1.0] * 10 + [0.0] * 5)
     assert _detect_terminal_trim(coverage_ok) == (0, 9)
 

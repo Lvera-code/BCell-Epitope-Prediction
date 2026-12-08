@@ -22,20 +22,22 @@ _Align = str  # "<" o ">"
 
 @dataclass
 class Column:
-    """Especificacion de una columna para ``print_fixed_width_table``.
+    """The specification of one column for ``print_fixed_width_table``.
 
     Attributes:
-        header: Texto de la cabecera de esta columna.
-        render: Funcion que recibe una fila (namedtuple de ``df.itertuples()``) y
-            devuelve el valor YA FORMATEADO como string (sin padding), p. ej.
-            ``lambda r: f"{r.min_rank_el:.3f}"``. Puede ignorar la fila y devolver un
-            valor constante (util para columnas literales, como un separador "/").
-        width: Ancho minimo de la columna. ``0`` desactiva el padding (la columna se
-            imprime con su longitud natural, util para una columna final sin limite).
-        align: ``"<"`` (izquierda) o ``">"`` (derecha), mismo significado que el
-            especificador de formato de Python.
-        prefix: Texto literal impreso inmediatamente antes de esta columna (p. ej. un
-            separador de doble espacio entre grupos de columnas).
+        header: Header text of this column.
+        render: A function that receives a row (the namedtuple of
+            ``df.itertuples()``) and returns the value ALREADY FORMATTED as a
+            string (without padding), e.g. ``lambda r: f"{r.min_rank_el:.3f}"``.
+            It may ignore the row and return a constant value (useful for
+            literal columns, such as a "/" separator).
+        width: Minimum width of the column. ``0`` disables padding (the column
+            is printed at its natural length, useful for a final column
+            without a limit).
+        align: ``"<"`` (left) or ``">"`` (right), with the same meaning as
+            Python's format specifier.
+        prefix: Literal text printed immediately before this column (a
+            double-space separator between groups of columns, for instance).
     """
 
     header: str
@@ -55,43 +57,44 @@ def print_fixed_width_table(
     group_by: Optional[Callable[[Any], Any]] = None,
     repeat_header_every: Optional[int] = None,
 ) -> None:
-    """Imprime ``rows`` como una tabla de ancho fijo: cabecera, separador y filas.
+    """Print ``rows`` as a fixed-width table: header, separator and rows.
 
-    No maneja el caso de tabla vacia ni el resumen final: cada llamador conserva su
-    propio mensaje de "no hay resultados" y su propia linea de resumen, ya que ese
-    texto es especifico de cada fase.
+    It handles neither the empty-table case nor the closing summary: each caller
+    keeps its own "no results" message and its own summary line, since that text
+    is specific to each phase.
 
     Args:
-        rows: Iterable de filas (tipicamente ``df.itertuples(index=False)``), pasado
-            tal cual a cada ``Column.render``.
-        columns: Especificacion de columnas, en el orden en que se imprimen.
-        line_formatter: Opcional. Si se pasa, se aplica a cada linea de fila YA
-            formateada (con todo el padding aplicado) antes de imprimirla --
-            pensado para inyectar resaltado ANSI sin romper el alineado (los
-            codigos ANSI no ocupan espacio visible en terminal pero SI cuentan
-            para ``len()``, asi que insertarlos ANTES del padding desalinea la
-            columna; ver ``netmhciipan_engine.print_traceback_table`` para el
-            caso donde se confirmo esto empiricamente). Recibe ``(linea, fila)``
-            y devuelve la linea final a imprimir; si la fila no aplica
-            resaltado, debe devolver ``linea`` sin modificar.
-        group_by: Opcional. Si se pasa, se llama con cada fila para obtener una
-            clave de agrupamiento (tipicamente ``lambda r: r.accession``) --
-            cada vez que la clave cambia respecto a la fila anterior se
-            imprime una linea separadora ANTES de esa fila (nunca antes de la
-            primera). Pensado para FASTA multi-registro: que cada proteina se
-            lea como un bloque propio en vez de una lista continua (mismo
-            patron que ya usaba a mano
-            ``netmhciipan_engine.print_traceback_table`` antes de este
-            parametro). Sin este argumento (default), el comportamiento no
-            cambia respecto a antes.
-        repeat_header_every: Opcional. Si se pasa, reimprime cabecera +
-            separador cada N filas de datos ademas de la inicial -- pensado
-            para tablas que pueden crecer a cientos de filas (ej. Fase 6
-            cruzando cientos de candidatos contra cientos de epitopos de
-            referencia, ver ``lanl_catnap_engine.print_bnab_crossref_report``),
-            donde con la cabecera fuera del scrollback de la terminal ya no
-            se puede saber que representa cada columna. Sin este argumento
-            (default), el comportamiento no cambia.
+        rows: An iterable of rows (typically ``df.itertuples(index=False)``), passed
+            verbatim to each ``Column.render``.
+        columns: The column specification, in the order they are printed.
+        line_formatter: Optional. When passed, it is applied to each row's
+            ALREADY formatted line (with all padding applied) before printing
+            it -- intended for injecting ANSI highlighting without breaking the
+            alignment (ANSI codes take up no visible space in a terminal but DO
+            count towards ``len()``, so inserting them BEFORE the padding
+            throws the column out of alignment; see
+            ``netmhciipan_engine.print_traceback_table`` for the case where
+            this was confirmed empirically). It receives ``(line, row)`` and
+            returns the final line to print; if the row applies no
+            highlighting, it must return ``line`` unchanged.
+        group_by: Optional. When passed, it is called with each row to obtain a
+            grouping key (typically ``lambda r: r.accession``) -- each time the
+            key changes with respect to the previous row, a separator line is
+            printed BEFORE that row (never before the first). Intended for
+            multi-record FASTA: so that each protein reads as a block of its
+            own rather than one continuous list (the same pattern
+            ``netmhciipan_engine.print_traceback_table`` already applied by
+            hand before this parameter existed). Without this argument (the
+            default), the behaviour is unchanged.
+        repeat_header_every: Optional. When passed, the header and separator
+            are reprinted every N data rows in addition to the initial one --
+            intended for tables that can grow to hundreds of rows (Phase 6
+            crossing hundreds of candidates against hundreds of reference
+            epitopes, say, see
+            ``lanl_catnap_engine.print_bnab_crossref_report``), where with the
+            header outside the terminal's scrollback there is no longer any way
+            to tell what each column represents. Without this argument (the
+            default), the behaviour is unchanged.
     """
     header_line = "".join(col._cell(col.header) for col in columns)
     separator = "-" * len(header_line)

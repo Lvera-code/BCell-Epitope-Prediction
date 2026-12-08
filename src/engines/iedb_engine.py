@@ -81,18 +81,18 @@ _RAW_CSV_COLUMNS = [
     "qualitative_measure", "method", "host", "pmid",
 ]
 
-# Mismo umbral y mismo rationale que LANL_CATNAP_MIN_OVERLAP (ver
-# lanl_catnap_engine.py): por debajo de esto, un solapamiento de subcadena es
-# ruido estadistico esperable por azar contra cualquier proteina.
+# The same threshold and the same rationale as LANL_CATNAP_MIN_OVERLAP (see
+# lanl_catnap_engine.py): below this, a substring overlap is statistical noise
+# expected by chance against any protein.
 _DEFAULT_MIN_OVERLAP = 6
 
 
 def _load_iedb_epitopes(iedb_csv_path: Path) -> pd.DataFrame:
-    """Carga el subconjunto YA FILTRADO de IEDB (ver docstring del modulo)."""
+    """Load the ALREADY FILTERED subset of IEDB (see the module docstring)."""
     df = pd.read_csv(iedb_csv_path, dtype=str)
     missing = [c for c in _RAW_CSV_COLUMNS if c not in df.columns]
     if missing:
-        raise ValueError(f"'{iedb_csv_path}' no tiene las columnas esperadas: faltan {missing}.")
+        raise ValueError(f"'{iedb_csv_path}' does not have the expected columns: missing {missing}.")
     df["epitope_sequence"] = df["epitope_sequence"].str.strip().str.upper()
     return df
 
@@ -102,27 +102,29 @@ def query_iedb_crossref(
     iedb_csv_path: Path,
     min_overlap: int = _DEFAULT_MIN_OVERLAP,
 ) -> pd.DataFrame:
-    """Cruza ``sequences`` contra epitopos IEDB con proteccion/neutralizacion documentada.
+    """Cross-reference ``sequences`` against IEDB epitopes with documented protection or neutralization.
 
     Args:
-        sequences: Peptidos candidatos B-cell a evaluar (``safe_df['sequence']``,
-            mismo insumo que Fase 6). Vacio -> DataFrame vacio.
-        iedb_csv_path: Ruta a ``reference_db/iedb/bcell_protective_epitopes.csv``.
-        min_overlap: Longitud minima de solapamiento de subcadena para reportar un
-            match. Para epitopos de referencia MAS CORTOS que este umbral, se exige
-            el match completo del epitopo entero (nunca un umbral mas laxo).
+        sequences: Candidate B-cell peptides to evaluate
+            (``safe_df['sequence']``, the same input as Phase 6). Empty ->
+            empty DataFrame.
+        iedb_csv_path: Path to ``reference_db/iedb/bcell_protective_epitopes.csv``.
+        min_overlap: Minimum substring overlap length for a match to be
+            reported. For reference epitopes SHORTER than this threshold, a
+            complete match of the whole epitope is required (never a laxer
+            threshold).
 
     Returns:
-        DataFrame con una fila por (candidato, epitopo de referencia) que solapa lo
-        suficiente, columnas ``_OUTPUT_COLUMNS``. Vacio si no hay ningun match o
-        ``sequences`` esta vacio.
+        A DataFrame with one row per (candidate, reference epitope) pair that
+        overlaps enough, holding the columns ``_OUTPUT_COLUMNS``. Empty if
+        there is no match at all or ``sequences`` is empty.
     """
     if not sequences:
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
 
     iedb_df = _load_iedb_epitopes(iedb_csv_path)
     if iedb_df.empty:
-        logger.warning("'%s' no aporto ningun epitopo utilizable.", iedb_csv_path)
+        logger.warning("'%s' contributed no usable epitope.", iedb_csv_path)
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
 
     rows = []
@@ -179,15 +181,16 @@ def _truncate(text: str, max_len: int) -> str:
 
 
 def _short_response(value, max_len: int) -> str:
-    """Bucketiza 'response_measured' a 'Neutralization'/'Protection' en vez de truncar.
+    """Bucket 'response_measured' into 'Neutralization'/'Protection' instead of truncating.
 
-    El dataset local (``reference_db/iedb/bcell_protective_epitopes.csv``) solo
-    tiene 10 valores distintos para este campo: ``'neutralization'`` (exacto,
-    2964/3429 filas) y 9 variantes que arrancan con ``'protection'`` pero
-    difieren en un calificador largo (p. ej. ``'protection from pathogen
-    challenge after adoptive transfer'``, 60 caracteres) que no aporta nada a
-    un vistazo rapido en consola y forzaba truncado con "…" incluso a un ancho
-    generoso. El valor completo sigue integro en el CSV persistido.
+    The local dataset (``reference_db/iedb/bcell_protective_epitopes.csv``)
+    holds only 10 distinct values for this field: ``'neutralization'``
+    (exactly, 2964/3429 rows) and nine variants that start with
+    ``'protection'`` but differ in a long qualifier (``'protection from
+    pathogen challenge after adoptive transfer'``, 60 characters, for
+    instance) that adds nothing to a quick glance at the console and forced
+    truncation with "..." even at a generous width. The complete value remains
+    intact in the persisted CSV.
     """
     if pd.isna(value) or value == "":
         return "-"
@@ -196,29 +199,30 @@ def _short_response(value, max_len: int) -> str:
         return "Neutralization"
     if text.startswith("protection"):
         return "Protection"
-    return _truncate(text, max_len)  # valor inesperado fuera del dataset local conocido
+    return _truncate(text, max_len)  # an unexpected value, outside the known local dataset
 
 
 def print_iedb_crossref_report(report_df: pd.DataFrame, csv_path: Optional[Path] = None) -> None:
-    """Imprime el detalle del cruce con IEDB: analogo a ``lanl_catnap_engine.print_bnab_crossref_report``.
+    """Print the detail of the IEDB cross-reference: analogous to ``lanl_catnap_engine.print_bnab_crossref_report``.
 
-    Trunca la consola a ``_MAX_CONSOLE_ROWS`` filas (priorizadas por
-    ``qualitative_measure`` con mas evidencia -- 'Positive-High' primero --
-    luego por mayor ``match_length``), igual mecanismo que Fase 6: el CSV
-    persistido siempre tiene el 100% de los matches.
+    It truncates the console to ``_MAX_CONSOLE_ROWS`` rows (prioritized by the
+    ``qualitative_measure`` with the most evidence -- 'Positive-High' first --
+    then by greater ``match_length``), the same mechanism as Phase 6: the
+    persisted CSV always holds 100% of the matches.
 
-    ``Respuesta`` bucketiza a 'Neutralization'/'Protection' (``_short_response``)
-    en vez de truncar con "…" -- ver su docstring, cubre el 100% de los 10
-    valores distintos que trae el dataset local de IEDB. ``Organismo`` sigue
-    truncando (``_ORG_MAX``, ahora 50 en vez de 28): a diferencia de
-    ``response_measured``, source_organism tiene 561 valores distintos sin un
-    patron limpio para bucketizar (solo 67/561 tienen un parentesis del que
-    cortar; el resto es sufijo de cepa/aislado libre, ej. fechas/codigos de
-    secuenciacion) -- 50 cubre ~90% de esos 561 sin "…" (percentil 90 = 47
-    caracteres), el resto sigue disponible integro en el CSV.
+    ``Response`` buckets into 'Neutralization'/'Protection'
+    (``_short_response``) rather than truncating with "..." -- see its
+    docstring, it covers 100% of the 10 distinct values IEDB's local dataset
+    carries. ``Organism`` still truncates (``_ORG_MAX``, now 50 rather than
+    28): unlike ``response_measured``, source_organism has 561 distinct values
+    with no clean pattern to bucket by (only 67 of the 561 hold a parenthesis
+    to cut at; the rest is a free strain or isolate suffix, such as
+    sequencing dates and codes) -- 50 covers about 90% of those 561 without a
+    "..." (the 90th percentile is 47 characters), and the rest remains
+    available intact in the CSV.
     """
     if report_df.empty:
-        print("Ningun peptido coincide con una region IEDB de proteccion/neutralizacion documentada.")
+        print("No peptide matches an IEDB region with documented protection/neutralization.")
         return
 
     _ORG_MAX = 50
@@ -227,11 +231,11 @@ def print_iedb_crossref_report(report_df: pd.DataFrame, csv_path: Optional[Path]
     org_width = max(10, report_df["source_organism"].apply(lambda v: len(_truncate(v, _ORG_MAX))).max() + 2)
     resp_width = max(10, report_df["response_measured"].apply(lambda v: len(_short_response(v, _RESP_MAX))).max() + 2)
 
-    seq_col = Column("Secuencia", lambda r: r.sequence, _SEQ_WRAP, "<")
+    seq_col = Column("Sequence", lambda r: r.sequence, _SEQ_WRAP, "<")
     rest_columns = [
-        Column("Organismo", lambda r: _truncate(r.source_organism, _ORG_MAX), org_width, "<", prefix="  "),
-        Column("Respuesta", lambda r: _short_response(r.response_measured, _RESP_MAX), resp_width, "<"),
-        Column("Medida", lambda r: r.qualitative_measure if pd.notna(r.qualitative_measure) else "-", 20, "<"),
+        Column("Organism", lambda r: _truncate(r.source_organism, _ORG_MAX), org_width, "<", prefix="  "),
+        Column("Response", lambda r: _short_response(r.response_measured, _RESP_MAX), resp_width, "<"),
+        Column("Measure", lambda r: r.qualitative_measure if pd.notna(r.qualitative_measure) else "-", 20, "<"),
         Column("PMID", lambda r: str(int(float(r.pmid))) if pd.notna(r.pmid) else "-", 10, ">"),
     ]
 
@@ -274,10 +278,10 @@ def print_iedb_crossref_report(report_df: pd.DataFrame, csv_path: Optional[Path]
 
     if n_total > _MAX_CONSOLE_ROWS:
         remaining = n_total - _MAX_CONSOLE_ROWS
-        where = f" -- ver '{csv_path}' para el detalle completo" if csv_path is not None else ""
-        print(f"\n[+{remaining} match(es) mas, no mostrados en consola{where}]")
+        where = f" -- see '{csv_path}' for the full detail" if csv_path is not None else ""
+        print(f"\n[+{remaining} more match(es), not shown in the console{where}]")
 
     n_candidates = report_df["sequence"].nunique()
     n_organisms = report_df["source_organism"].nunique()
-    print(f"\nResumen Fase 6c: {n_candidates} peptido(s) coinciden con >=1 region documentada de IEDB "
-          f"({n_organisms} organismo(s) distinto(s) representado(s) en los matches).")
+    print(f"\nPhase 6c summary: {n_candidates} peptide(s) match >=1 documented IEDB region "
+          f"({n_organisms} distinct organism(s) represented among the matches).")

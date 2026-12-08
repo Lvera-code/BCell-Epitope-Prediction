@@ -22,15 +22,15 @@ design):
   regions A-B-C linked by successive overlaps is merged into a
   single final region, even though A and C on their own do not overlap).
 * Analytical labelling: each final region is marked in the
-  ``origen`` column according to its contributing engines, using 2-letter
-  abbreviations (see ``_origen_label``): ``Bp`` (BepiPred), ``Ed`` (EpiDope), ``Dt``
+  ``origin`` column according to its contributing engines, using 2-letter
+  abbreviations (see ``_origin_label``): ``Bp`` (BepiPred), ``Ed`` (EpiDope), ``Dt``
   (DiscoTope-3.0), ``Sn`` (ScanNet). A single engine is reported alone (for example
   ``'Bp'``); two or three engines are joined with ``'+'`` in the same order in which
   the keys of ``engine_dfs`` appear (for example ``'Bp+Ed'``, ``'Dt+Sn'``,
   ``'Bp+Dt'``, ``'Bp+Ed+Dt'``), which allows ANY
   partial combination to be distinguished unambiguously, whichever they are.
   The only exception: when all 4 engines contribute at once, the label is
-  ``'Consenso total'`` instead of ``'Bp+Ed+Dt+Sn'``.
+  ``'Full consensus'`` instead of ``'Bp+Ed+Dt+Sn'``.
 
 Since transitive merging can extend a final region beyond the span
 detected by any of the engines separately, the subsequence of
@@ -72,11 +72,11 @@ logger = setup_logger(__name__)
 
 MIN_FINAL_PEPTIDE_LENGTH = 9
 
-_BASE_COLUMNS = ["accession", "start", "end", "length", "sequence", "origen"]
+_BASE_COLUMNS = ["accession", "start", "end", "length", "sequence", "origin"]
 
-# Nombres de presentacion para la columna 'origen'. Motores no listados aqui
-# (cualquier clave nueva agregada a ENGINE_REGISTRY en el futuro) caen a
-# `key.capitalize()` como fallback razonable, ver `_display_name`.
+# Display names for the 'origin' column. Engines not listed here (any new key
+# added to ENGINE_REGISTRY in the future) fall back to `key.capitalize()` as a
+# reasonable default, see `_display_name`.
 _ENGINE_DISPLAY_NAMES = {
     "bepipred": "BepiPred",
     "epidope": "EpiDope",
@@ -84,9 +84,9 @@ _ENGINE_DISPLAY_NAMES = {
     "scannet": "ScanNet",
 }
 
-# Abreviaturas de 2 letras para la columna 'origen' (ver `_origen_label`).
-# Motores no listados aqui (cualquier clave nueva agregada a ENGINE_REGISTRY
-# en el futuro) caen a `key[:2].capitalize()` como fallback razonable.
+# Two-letter abbreviations for the 'origin' column (see `_origin_label`).
+# Engines not listed here (any new key added to ENGINE_REGISTRY in the future)
+# fall back to `key[:2].capitalize()` as a reasonable default.
 _ENGINE_ABBREVIATIONS = {
     "bepipred": "Bp",
     "epidope": "Ed",
@@ -94,9 +94,9 @@ _ENGINE_ABBREVIATIONS = {
     "scannet": "Sn",
 }
 
-# Conjunto de motores para el que 'origen' usa la etiqueta especial
-# 'Consenso total' en vez de las abreviaturas unidas por '+' (ver
-# `_origen_label`). Fijo a los 4 motores actuales de ENGINE_REGISTRY.
+# The set of engines for which 'origin' uses the special label 'Full
+# total' instead of the abbreviations joined by '+' (see `_origin_label`).
+# Fixed to ENGINE_REGISTRY's current four engines.
 _ALL_ENGINES = frozenset({"bepipred", "epidope", "discotope", "scannet"})
 
 
@@ -104,16 +104,16 @@ def _engine_abbreviation(engine_key: str) -> str:
     return _ENGINE_ABBREVIATIONS.get(engine_key, engine_key[:2].capitalize())
 
 
-def _origen_label(contributing_keys: Sequence[str]) -> str:
-    """Etiqueta de 'origen' para un conjunto de motores contribuyentes.
+def _origin_label(contributing_keys: Sequence[str]) -> str:
+    """The 'origin' label for a set of contributing engines.
 
-    ``'Consenso total'`` si contribuyen EXACTAMENTE los 4 motores de
-    ``_ALL_ENGINES``; si no, las abreviaturas de 2 letras de los motores
-    contribuyentes unidas por ``'+'``, preservando el orden de
-    ``contributing_keys`` (un unico motor se reporta solo, sin '+').
+    ``'Full consensus'`` if EXACTLY the four engines of ``_ALL_ENGINES``
+    contribute; otherwise the two-letter abbreviations of the contributing
+    engines joined by ``'+'``, preserving the order of ``contributing_keys``
+    (a single engine is reported on its own, without a '+').
     """
     if frozenset(contributing_keys) == _ALL_ENGINES:
-        return "Consenso total"
+        return "Full consensus"
     return "+".join(_engine_abbreviation(key) for key in contributing_keys)
 
 
@@ -122,16 +122,16 @@ def _display_name(engine_key: str) -> str:
 
 
 def accession_id(accession: str) -> str:
-    """Normaliza un accession a su primer token separado por espacios.
+    """Normalize an accession to its first space-separated token.
 
-    BepiPred-3.0 conserva la cabecera FASTA completa como accession, mientras
-    que EpiDope (via su propio CLI, flags ``--idpos 0 --delim ' '`` por
-    defecto) solo conserva el primer token como ID de gen. Los motores
-    estructurales (DiscoTope-3.0/ScanNet) ya reportan un accession de un solo
-    token (``Path(pdb_path).stem``, ver ``discotope_engine.py``/
-    ``scannet_engine.py``), asi que esta normalizacion es un no-op para
-    ellos. Sin esta normalizacion el cruce entre motores nunca encuentra
-    coincidencias para cualquier cabecera con mas de una palabra.
+    BepiPred-3.0 keeps the whole FASTA header as the accession, whereas
+    EpiDope (through its own CLI, flags ``--idpos 0 --delim ' '`` by default)
+    keeps only the first token as the gene ID. The structural engines
+    (DiscoTope-3.0/ScanNet) already report a single-token accession
+    (``Path(pdb_path).stem``, see
+    ``discotope_engine.py``/``scannet_engine.py``), so this normalization is a
+    no-op for them. Without it the cross-reference between engines never finds
+    a match for any header of more than one word.
     """
     return accession.split()[0] if accession else accession
 
@@ -148,11 +148,11 @@ def _warn_if_out_of_bounds(
     engine_groups: Dict[str, Optional[pd.DataFrame]],
     full_sequence: str,
 ) -> None:
-    """Verifica que ningun motor reporte coordenadas mas alla de ``full_sequence``.
+    """Check that no engine reports coordinates beyond ``full_sequence``.
 
-    Ver ADR del modulo: para motores estructurales esto es una verificacion
-    de la suposicion "numeracion del motor == fasta_position", no una
-    traduccion aritmetica.
+    See the module ADR: for structural engines this verifies the assumption
+    "the engine's numbering == fasta_position" rather than performing an
+    arithmetic translation.
     """
     if not full_sequence:
         return
@@ -163,12 +163,12 @@ def _warn_if_out_of_bounds(
         max_end = int(group["end"].max())
         if max_end > expected_len:
             logger.warning(
-                "Accession '%s': el motor '%s' reporta coordenadas hasta la posicion %d, mas alla "
-                "de la longitud de la secuencia derivada (%d aa). Se asume que la numeracion de "
-                "cada motor coincide 1:1 con 'fasta_position' (ver ADR en consensus.py); esta "
-                "discrepancia sugiere que el motor parseo un subconjunto de residuos distinto al "
-                "que uso structure_parser para esta accession -- revisar manualmente antes de "
-                "confiar en las coordenadas de esta region.",
+                "Accession '%s': engine '%s' reports coordinates up to position %d, beyond "
+                "the length of the derived sequence (%d aa). Each engine's numbering is assumed "
+                "to map 1:1 onto 'fasta_position' (see the ADR in consensus.py); this "
+                "discrepancy suggests the engine parsed a different subset of residues from the "
+                "one structure_parser used for this accession -- check it by hand before "
+                "trusting this region's coordinates.",
                 accession, _display_name(engine_key), max_end, expected_len,
             )
 
@@ -176,14 +176,14 @@ def _warn_if_out_of_bounds(
 def _merge_accession_intervals(
     engine_groups: Dict[str, Optional[pd.DataFrame]], full_sequence: str
 ) -> List[dict]:
-    """Fusiona por solapamiento los intervalos de TODOS los motores de UNA accession.
+    """Merge by overlap the intervals of ALL engines for ONE accession.
 
-    Barrido de linea estandar: junta los intervalos de todos los motores
-    presentes en ``engine_groups``, los ordena por ``start`` y fusiona los
-    que comparten al menos un residuo (``next.start <= current_end``), sin
-    importar de que motor provienen. Cada grupo fusionado conserva, por motor
-    contribuyente, el promedio de ``mean_score`` y la lista de regiones
-    originales (coordenadas ``start-end``) para trazabilidad.
+    A standard line sweep: it gathers the intervals of every engine present in
+    ``engine_groups``, sorts them by ``start`` and merges those sharing at
+    least one residue (``next.start <= current_end``), whatever engine they
+    come from. Each merged group keeps, per contributing engine, the mean of
+    ``mean_score`` and the list of original regions (``start-end``
+    coordinates) for traceability.
     """
     intervals = []
     for engine_key, group in engine_groups.items():
@@ -205,7 +205,7 @@ def _merge_accession_intervals(
 
     for start, end, engine_key, score in intervals[1:]:
         group = merged_groups[-1]
-        if start <= group[1]:  # solapamiento: comparte al menos un residuo con el grupo abierto
+        if start <= group[1]:  # overlap: it shares at least one residue with the open group
             group[1] = max(group[1], end)
             bucket = group[2].setdefault(engine_key, {"scores": [], "regions": []})
             bucket["scores"].append(score)
@@ -217,7 +217,7 @@ def _merge_accession_intervals(
     records = []
     for group_start, group_end, members in merged_groups:
         contributing = [key for key in engine_order if key in members]
-        origen = _origen_label(contributing)
+        origin = _origin_label(contributing)
         length = group_end - group_start + 1
 
         record = {
@@ -225,7 +225,7 @@ def _merge_accession_intervals(
             "end": group_end,
             "length": length,
             "sequence": full_sequence[group_start - 1 : group_end] if full_sequence else "",
-            "origen": origen,
+            "origin": origin,
         }
         for engine_key in engine_order:
             info = members.get(engine_key)
@@ -241,57 +241,57 @@ def build_annotated_union_table(
     position_mapping: Optional[pd.DataFrame] = None,
     min_length: int = MIN_FINAL_PEPTIDE_LENGTH,
 ) -> pd.DataFrame:
-    """Une (no interseca) las regiones de epitopo de N motores, fusionando solapes.
+    """Unite (not intersect) the epitope regions of N engines, merging overlaps.
 
-    Funciona correctamente con cualquier subconjunto no vacio de motores: los
-    3 escenarios soportados por el pipeline son ``{bepipred, epidope}``
-    (Camino 1), ``{discotope, scannet}`` (Camino 2, solo estructurales -- NO
-    asume que siempre hay al menos un motor de secuencia contribuyendo) y los
-    4 motores juntos (Camino 3).
+    It works correctly with any non-empty subset of engines: the three
+    scenarios the pipeline supports are ``{bepipred, epidope}`` (Route 1),
+    ``{discotope, scannet}`` (Route 2, structural only -- it does NOT assume
+    there is always at least one sequence engine contributing) and all four
+    engines together (Route 3).
 
     Args:
-        engine_dfs: Diccionario ``nombre_motor -> DataFrame`` de epitopos ya
-            extraidos (salida de la ``extract_epitopes`` de cada motor:
-            columnas ``accession``, ``start``, ``end``, ``mean_score``, ...).
-            Las claves deben coincidir con las de ``ENGINE_REGISTRY``
-            (``'bepipred'``, ``'epidope'``, ``'discotope'``, ``'scannet'``);
-            el orden de las claves determina el orden en que se listan los
-            motores contribuyentes en la columna ``origen``. Un DataFrame
-            ``None`` o vacio para una clave se trata como "ese motor no
-            corrio para ninguna accession" (no es un error).
-        sequence_lookup: ``accession -> secuencia completa``. Para motores de
-            secuencia, ver ``src.engines.epitope_mapping.build_sequence_lookup``;
-            para input de estructura, ``StructureRecord.sequence`` (ATMSEQ).
-            Necesario porque una region fusionada puede exceder el span
-            detectado por cualquiera de los motores por separado.
-        position_mapping: Opcional. ``DataFrame`` de
-            ``StructureRecord.position_mapping`` (una fila por accession de
-            tipo estructura), usado UNICAMENTE para verificar que las
-            coordenadas de motores estructurales no excedan la longitud de la
-            secuencia derivada (ver ADR del modulo) -- no se usa para
-            traducir coordenadas aritmeticamente. Si es ``None``, se omite
-            esa verificacion.
-        min_length: Filtro de longitud inquebrantable aplicado al final
-            (``MIN_FINAL_PEPTIDE_LENGTH`` por defecto, 9 aa).
+        engine_dfs: A dictionary ``engine_name -> DataFrame`` of epitopes
+            already extracted (the output of each engine's
+            ``extract_epitopes``: the columns ``accession``, ``start``,
+            ``end``, ``mean_score``, ...). The keys must match those of
+            ``ENGINE_REGISTRY`` (``'bepipred'``, ``'epidope'``,
+            ``'discotope'``, ``'scannet'``); the order of the keys determines
+            the order in which the contributing engines are listed in the
+            ``origin`` column. A ``None`` or empty DataFrame for a key is
+            treated as "that engine did not run for any accession" (not an
+            error).
+        sequence_lookup: ``accession -> full sequence``. For sequence engines
+            see ``src.engines.epitope_mapping.build_sequence_lookup``; for
+            structure input, ``StructureRecord.sequence`` (ATMSEQ). It is
+            needed because a merged region may exceed the span detected by any
+            one engine on its own.
+        position_mapping: Optional. The ``DataFrame`` of
+            ``StructureRecord.position_mapping`` (one row per
+            structure-type accession), used SOLELY to verify that the
+            structural engines' coordinates do not exceed the length of the
+            derived sequence (see the module ADR) -- it is not used to
+            translate coordinates arithmetically. If ``None``, that check is
+            skipped.
+        min_length: An unbreakable length filter applied at the end
+            (``MIN_FINAL_PEPTIDE_LENGTH`` by default, 9 aa).
 
     Returns:
-        DataFrame con una fila por region final (fusionada o individual):
-        ``accession``, ``start``/``end``/``length``, ``sequence``,
-        ``origen`` (ver :func:`_origen_label`: abreviaturas de 2 letras
-        unidas por ``'+'`` -``'Bp'``, ``'Ed'``, ``'Dt'``, ``'Sn'``, o
-        combinaciones como ``'Bp+Ed'``/``'Dt+Sn'``/``'Bp+Dt'``/etc.-, excepto
-        ``'Consenso total'`` cuando contribuyen los 4 motores a la vez) y,
-        por cada motor de ``engine_dfs``,
-        ``{motor}_score``/``{motor}_region`` (``NaN``/vacio si ese motor no
-        contribuyo a la region). Filas con ``length < min_length`` quedan
-        excluidas.
+        A DataFrame with one row per final region (merged or individual):
+        ``accession``, ``start``/``end``/``length``, ``sequence``, ``origin``
+        (see :func:`_origin_label`: two-letter abbreviations joined by ``'+'``
+        -- ``'Bp'``, ``'Ed'``, ``'Dt'``, ``'Sn'``, or combinations such as
+        ``'Bp+Ed'``/``'Dt+Sn'``/``'Bp+Dt'`` and so on -- except ``'Full
+        total'`` when all four engines contribute at once) and, for each
+        engine of ``engine_dfs``, ``{engine}_score``/``{motor}_region``
+        (``NaN``/empty if that engine did not contribute to the region). Rows
+        with ``length < min_length`` are excluded.
 
     Raises:
-        ValueError: Si ``engine_dfs`` esta vacio (se necesita al menos un
-            motor para construir la union).
+        ValueError: If ``engine_dfs`` is empty (at least one engine is needed
+            to build the union).
     """
     if not engine_dfs:
-        raise ValueError("engine_dfs no puede estar vacio: se necesita al menos un motor de antigenicidad.")
+        raise ValueError("engine_dfs cannot be empty: at least one antigenicity engine is needed.")
 
     columns = _build_columns(engine_dfs.keys())
 
@@ -330,19 +330,19 @@ def build_annotated_union_table(
 
 
 def print_union_table(union_df: pd.DataFrame, engine_keys: Optional[Sequence[str]] = None) -> None:
-    """Imprime la tabla de union anotada (motores contribuyentes por region) en consola.
+    """Print the annotated union table (contributing engines per region) to the console.
 
     Args:
-        union_df: Salida de :func:`build_annotated_union_table`.
-        engine_keys: Orden explicito de las columnas ``{motor}_score`` a
-            mostrar. Si es ``None`` (default), se derivan de las columnas
-            presentes en ``union_df`` que terminan en ``'_score'``,
-            preservando su orden de aparicion.
+        union_df: Output of :func:`build_annotated_union_table`.
+        engine_keys: Explicit order of the ``{engine}_score`` columns to show.
+            If ``None`` (the default), they are derived from the columns
+            present in ``union_df`` that end in ``'_score'``, preserving their
+            order of appearance.
     """
     if union_df.empty:
         print(
-            f"No se encontraron regiones de epitopo (de ningun motor) de al menos "
-            f"{MIN_FINAL_PEPTIDE_LENGTH} aa tras la union."
+            f"No epitope regions (from any engine) of at least "
+            f"{MIN_FINAL_PEPTIDE_LENGTH} aa were found after the union."
         )
         return
 
@@ -357,7 +357,7 @@ def print_union_table(union_df: pd.DataFrame, engine_keys: Optional[Sequence[str
         Column("start", lambda r: str(r.start), 7, ">"),
         Column("end", lambda r: str(r.end), 7, ">"),
         Column("len", lambda r: str(r.length), 6, ">"),
-        Column("origen", lambda r: r.origen, 18, "<", prefix="  "),
+        Column("origin", lambda r: r.origin, 18, "<", prefix="  "),
     ]
     for key in engine_keys:
         header = f"{key[:8]}_sc"
@@ -366,11 +366,11 @@ def print_union_table(union_df: pd.DataFrame, engine_keys: Optional[Sequence[str
 
     print_fixed_width_table(union_df.itertuples(index=False), columns, group_by=lambda r: r.accession)
 
-    origen_counts: Dict[str, int] = {}
-    for value in union_df["origen"]:
-        origen_counts[value] = origen_counts.get(value, 0) + 1
-    summary = ", ".join(f"{count} {origen}" for origen, count in origen_counts.items())
+    origin_counts: Dict[str, int] = {}
+    for value in union_df["origin"]:
+        origin_counts[value] = origin_counts.get(value, 0) + 1
+    summary = ", ".join(f"{count} {origin}" for origin, count in origin_counts.items())
     print(
-        f"\nResumen Fase 3: {len(union_df)} region(es) tras filtro de longitud (>= "
+        f"\nPhase 3 summary: {len(union_df)} region(s) after the length filter (>= "
         f"{MIN_FINAL_PEPTIDE_LENGTH} aa) -> {summary}."
     )

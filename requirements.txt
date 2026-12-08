@@ -1,31 +1,32 @@
-# Dependencias del pipeline de descubrimiento de epitopos vacunales (pipeline.py).
-# NOTA: torch/transformers/scikit-learn/matplotlib se retiraron junto con el
-# motor de CNN de antigenicidad local (pivote a BepiPred-3.0, ver ADR en
-# src/engines/bepipred_engine.py). No son requeridos por pipeline.py en si.
+# Dependencies of the vaccine epitope discovery pipeline (pipeline.py).
+# NOTE: torch/transformers/scikit-learn/matplotlib were dropped along with the
+# local antigenicity CNN engine (the pivot to BepiPred-3.0, see the ADR in
+# src/engines/bepipred_engine.py). They are not required by pipeline.py itself.
 pandas>=1.5.0
 numpy>=1.22.0
 
-# Fase 1.5 (estructura, PDB/mmCIF): parseo 100% local via gemmi (sin llamadas
-# de red). A diferencia de BepiPred/EpiDope, no requiere entorno aislado: es
-# una libreria liviana y sin conflictos de dependencias con el resto del
-# pipeline.
+# Phase 1.5 (structure, PDB/mmCIF): entirely local parsing through gemmi (with
+# no network calls). Unlike BepiPred/EpiDope it requires no isolated
+# environment: it is a light library without dependency conflicts with the rest
+# of the pipeline.
 gemmi>=0.6.0
 
-# NOTA: la Fase 2 (BepiPred-3.0) NO se instala aqui. Se ejecuta como
-# subproceso local contra un paquete descargado manualmente por licencia
-# academica (bepipred-3.0b.src/, gitignored). Sus dependencias (fair-esm,
-# torch==1.12.0, plotly, ...) son antiguas y pueden chocar con las de este
-# archivo: instalalas en un venv APARTE con
-# 'pip install -r bepipred-3.0b.src/BepiPred3_src/requirements.txt' y apunta
-# BEPIPRED_PYTHON_BIN al python de ese venv. Ver README.md - Seccion de
-# Instalacion.
+# NOTE: Phase 2 (BepiPred-3.0) is NOT installed here. It runs as a local
+# subprocess against a package downloaded manually under an academic licence
+# (bepipred-3.0b.src/, gitignored). Its dependencies (fair-esm, torch==1.12.0,
+# plotly, ...) are old and may clash with those of this file: install them in a
+# SEPARATE venv with
+# 'pip install -r bepipred-3.0b.src/BepiPred3_src/requirements.txt' and point
+# BEPIPRED_PYTHON_BIN at that venv's python. See README.md, the Installation
+# section.
 #
-# NOTA: la Fase 4 (BLASTp local) depende del binario 'blastp' (paquete NCBI
-# BLAST+), que NO se instala via pip. Ver README.md - Seccion de Instalacion.
+# NOTE: Phase 4 (local BLASTp) depends on the 'blastp' binary (the NCBI BLAST+
+# package), which is NOT installed through pip. See README.md, the Installation
+# section.
 #
-# NOTA: la Fase 5 (NetMHCIIpan-4.3, promiscuidad T-helper MHC-II) depende del
-# script/binario propietario 'netMHCIIpan' (licencia academica DTU Health
-# Tech, gitignored en 'netMHCIIpan-4.3/'), tampoco distribuible via pip. El
-# wrapper del binario requiere el interprete 'tcsh' instalado en el sistema
-# (paquete de SO, no pip: 'apt-get install tcsh' en Debian/Ubuntu). Ver
-# README.md - Seccion de Instalacion.
+# NOTE: Phase 5 (NetMHCIIpan-4.3, T-helper MHC-II promiscuity) depends on the
+# proprietary 'netMHCIIpan' script and binary (a DTU Health Tech academic
+# licence, gitignored in 'netMHCIIpan-4.3/'), which is likewise not
+# distributable through pip. The binary's wrapper requires the 'tcsh'
+# interpreter installed on the system (an OS package, not pip: 'apt-get install
+# tcsh' on Debian/Ubuntu). See README.md, the Installation section.

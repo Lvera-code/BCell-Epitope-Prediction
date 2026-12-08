@@ -1,11 +1,11 @@
-"""Test de integracion liviano de los 3 caminos de entrada (pipeline.py), motores mockeados.
+"""A light integration test of the three input routes (pipeline.py), with mocked engines.
 
-Verifica que `_resolve_active_engines_and_inputs` + `fase_2_antigenicidad` +
-`fase_3_mapeo_y_union` invoquen exactamente el subconjunto de motores
-esperado por camino, y que el resto del flujo (extraccion de epitopos, union
-anotada) componga sin errores con esos motores mockeados. Ningun binario
-externo real (BepiPred/EpiDope/DiscoTope-3.0/ScanNet) se ejecuta: se
-monkeypatchea el metodo `run` de cada clase de motor.
+It verifies that `_resolve_active_engines_and_inputs` + `phase_2_antigenicity` +
+`phase_3_mapping_and_union` invoke exactly the subset of engines expected per route, and
+that the rest of the flow (epitope extraction, the annotated union) composes without
+errors with those mocked engines. No real external binary
+(BepiPred/EpiDope/DiscoTope-3.0/ScanNet) is run: each engine class's `run` method is
+monkeypatched.
 """
 
 import pathlib
@@ -17,8 +17,8 @@ from pipeline import (
     _cached_raw_scores,
     _cached_structural_raw_scores,
     _resolve_active_engines_and_inputs,
-    fase_2_antigenicidad,
-    fase_3_mapeo_y_union,
+    phase_2_antigenicity,
+    phase_3_mapping_and_union,
 )
 from src.engines.bepipred_engine import BepiPredEngine
 from src.engines.discotope_engine import DiscoTopeEngine
@@ -42,8 +42,8 @@ PDB_CONTENT = (
     "END\n"
 )
 
-# Contiene 'ZZZ', un codigo de residuo no reconocido por el CCD (no mapeable
-# -> 'X' en Fase 1.5), para ejercitar el gate no-fatal de Camino 3.
+# It holds 'ZZZ', a residue code the CCD does not recognize (not mappable ->
+# 'X' in Phase 1.5), to exercise Route 3's non-fatal gate.
 PDB_CONTENT_UNMAPPABLE = (
     "HEADER    TEST\n"
     "ATOM      1  N   MET A   1      11.104  13.207   2.100  1.00 20.00           N\n"
@@ -63,10 +63,10 @@ def _fake_run_fasta(accession_col, residue_col, score_col, n=20):
     def _run(self, items, output_dir=None):
         results = []
         for item in items:
-            # Mismo criterio que BepiPred/EpiDope reales: el accession sale
-            # del header del FASTA que se le paso, no de un valor fijo (en
-            # Camino 3 el FASTA derivado tiene como header
-            # structure_record.accession, no el accession de Camino 1).
+            # The same criterion as real BepiPred/EpiDope: the accession comes
+            # from the header of the FASTA it was passed rather than from a
+            # fixed value (in Route 3 the derived FASTA's header is
+            # structure_record.accession, not Route 1's accession).
             header = pathlib.Path(item).read_text().splitlines()[0]
             accession = header.lstrip(">").split()[0]
             results.append(pd.DataFrame({
@@ -99,7 +99,7 @@ def mock_all_engines(monkeypatch):
     monkeypatch.setattr(ScanNetEngine, "run", _fake_run_pdb("Accession", "Residue", "ScanNet score"))
 
 
-def test_camino1_fasta_invoca_solo_bepipred_y_epidope(tmp_path, mock_all_engines):
+def test_route1_fasta_invokes_only_bepipred_and_epidope(tmp_path, mock_all_engines):
     fasta_path = tmp_path / "seq.fasta"
     fasta_path.write_text(FASTA_CONTENT)
     output_dir = tmp_path / "out"
@@ -112,15 +112,15 @@ def test_camino1_fasta_invoca_solo_bepipred_y_epidope(tmp_path, mock_all_engines
     assert structure_record is None
     assert clean_fasta is not None
 
-    raw_dfs = fase_2_antigenicidad(active_engines, fasta_path.stem, clean_fasta, structure_record, output_dir)
+    raw_dfs = phase_2_antigenicity(active_engines, fasta_path.stem, clean_fasta, structure_record, output_dir)
     assert set(raw_dfs.keys()) == {"bepipred", "epidope"}
 
-    union_df = fase_3_mapeo_y_union(raw_dfs, structure_record, 0.5, 9, 0.5, 9, output_dir, fasta_path.stem)
+    union_df = phase_3_mapping_and_union(raw_dfs, structure_record, 0.5, 9, 0.5, 9, output_dir, fasta_path.stem)
     assert not union_df.empty
-    assert set(union_df["origen"]) == {"Bp+Ed"}
+    assert set(union_df["origin"]) == {"Bp+Ed"}
 
 
-def test_camino2_structure_only_invoca_solo_motores_estructurales(tmp_path, mock_all_engines):
+def test_route2_structure_only_invokes_structural_engines_only(tmp_path, mock_all_engines):
     pdb_path = tmp_path / "structure.pdb"
     pdb_path.write_text(PDB_CONTENT)
     output_dir = tmp_path / "out"
@@ -133,21 +133,21 @@ def test_camino2_structure_only_invoca_solo_motores_estructurales(tmp_path, mock
     assert clean_fasta is None
     assert structure_record is not None
 
-    raw_dfs = fase_2_antigenicidad(active_engines, pdb_path.stem, clean_fasta, structure_record, output_dir)
+    raw_dfs = phase_2_antigenicity(active_engines, pdb_path.stem, clean_fasta, structure_record, output_dir)
     assert set(raw_dfs.keys()) == {"discotope", "scannet"}
-    # BepiPred/EpiDope NUNCA se invocan en este camino (ver mock: si se
-    # hubieran llamado, apareceria su clave en raw_dfs).
+    # BepiPred/EpiDope are NEVER invoked on this route (see the mock: had they
+    # been called, their key would appear in raw_dfs).
     assert "bepipred" not in raw_dfs
     assert "epidope" not in raw_dfs
 
-    union_df = fase_3_mapeo_y_union(raw_dfs, structure_record, 0.5, 9, 0.5, 9, output_dir, pdb_path.stem)
+    union_df = phase_3_mapping_and_union(raw_dfs, structure_record, 0.5, 9, 0.5, 9, output_dir, pdb_path.stem)
     assert not union_df.empty
-    assert set(union_df["origen"]) == {"Dt+Sn"}
+    assert set(union_df["origin"]) == {"Dt+Sn"}
     assert "bepipred_score" not in union_df.columns
     assert "epidope_score" not in union_df.columns
 
 
-def test_camino3_structure_and_sequence_invoca_los_4_motores(tmp_path, mock_all_engines):
+def test_route3_structure_and_sequence_invokes_all_4_engines(tmp_path, mock_all_engines):
     pdb_path = tmp_path / "structure.pdb"
     pdb_path.write_text(PDB_CONTENT)
     output_dir = tmp_path / "out"
@@ -159,25 +159,24 @@ def test_camino3_structure_and_sequence_invoca_los_4_motores(tmp_path, mock_all_
     assert active_engines == ["bepipred", "epidope", "discotope", "scannet"]
     assert clean_fasta == structure_record.fasta_path
 
-    raw_dfs = fase_2_antigenicidad(active_engines, pdb_path.stem, clean_fasta, structure_record, output_dir)
+    raw_dfs = phase_2_antigenicity(active_engines, pdb_path.stem, clean_fasta, structure_record, output_dir)
     assert set(raw_dfs.keys()) == {"bepipred", "epidope", "discotope", "scannet"}
 
-    union_df = fase_3_mapeo_y_union(raw_dfs, structure_record, 0.5, 9, 0.5, 9, output_dir, pdb_path.stem)
+    union_df = phase_3_mapping_and_union(raw_dfs, structure_record, 0.5, 9, 0.5, 9, output_dir, pdb_path.stem)
     assert not union_df.empty
-    # Fase 3 fusiona los scores de los 4 motores ANTES de umbralizar (ver
-    # src.engines.score_fusion): todo motor activo contribuye siempre a la
-    # señal fusionada de cada region, no solo los que superan su propio
-    # umbral aislado -- no hay ya un caso especial de "todos de acuerdo".
-    assert set(union_df["origen"]) == {"Bp+Ed+Dt+Sn"}
+    # Phase 3 fuses the four engines' scores BEFORE thresholding (see
+    # src.engines.score_fusion): every active engine always contributes to each
+    # region's fused signal, not only those passing their own isolated threshold
+    # -- there is no longer a special case of "all in agreement".
+    assert set(union_df["origin"]) == {"Bp+Ed+Dt+Sn"}
 
-    # Las posiciones de motores estructurales y de secuencia coinciden: ambas
-    # provienen del mismo sequence_lookup (StructureRecord.sequence), que a
-    # su vez coincide con position_mapping.fasta_position (ver ADR de
-    # consensus.py).
+    # The positions of the structural and sequence engines agree: both come from
+    # the same sequence_lookup (StructureRecord.sequence), which in turn agrees
+    # with position_mapping.fasta_position (see the ADR of consensus.py).
     assert len(structure_record.sequence) == len(structure_record.position_mapping)
 
 
-def test_camino3_con_residuo_no_mapeable_excluye_bepipred_epidope(tmp_path, mock_all_engines, caplog):
+def test_route3_with_an_unmappable_residue_excludes_bepipred_epidope(tmp_path, mock_all_engines, caplog):
     pdb_path = tmp_path / "structure_unmappable.pdb"
     pdb_path.write_text(PDB_CONTENT_UNMAPPABLE)
     output_dir = tmp_path / "out"
@@ -187,23 +186,23 @@ def test_camino3_con_residuo_no_mapeable_excluye_bepipred_epidope(tmp_path, mock
         pdb_path, output_dir, pdb_mode_override="structure_and_sequence"
     )
 
-    assert "X" in structure_record.sequence  # ZZZ no se pudo mapear
-    assert active_engines == ["discotope", "scannet"]  # bepipred/epidope excluidos
+    assert "X" in structure_record.sequence  # ZZZ could not be mapped
+    assert active_engines == ["discotope", "scannet"]  # bepipred/epidope excluded
     assert clean_fasta is None
-    assert any("no canonico" in msg for msg in caplog.messages)
+    assert any("non-canonical" in msg for msg in caplog.messages)
 
-    raw_dfs = fase_2_antigenicidad(active_engines, pdb_path.stem, clean_fasta, structure_record, output_dir)
+    raw_dfs = phase_2_antigenicity(active_engines, pdb_path.stem, clean_fasta, structure_record, output_dir)
     assert set(raw_dfs.keys()) == {"discotope", "scannet"}
 
 
-def test_desfase_de_filas_de_motor_estructural_se_loguea(tmp_path, monkeypatch, caplog):
-    # Reproduce un caso real (PDB sintetico con residuo no mapeable):
-    # DiscoTope-3.0 descarto en silencio 1 de 3 residuos (2 filas
-    # de salida en vez de 3). _cached_structural_raw_scores debe detectar
-    # ese desfase apenas recibe los scores crudos, sin depender de que se
-    # llegue a extraer una region de epitopo.
+def test_structural_engine_row_mismatch_is_logged(tmp_path, monkeypatch, caplog):
+    # It reproduces a real case (a synthetic PDB with a non-mappable residue):
+    # DiscoTope-3.0 silently discarded 1 of 3 residues (two output rows instead
+    # of three). _cached_structural_raw_scores must detect that mismatch as soon
+    # as it receives the raw scores, without depending on an epitope region
+    # being extracted at all.
     pdb_path = tmp_path / "structure.pdb"
-    pdb_path.write_text(PDB_CONTENT)  # 3 residuos: M, A, G
+    pdb_path.write_text(PDB_CONTENT)  # 3 residues: M, A, G
     output_dir = tmp_path / "out"
     output_dir.mkdir()
 
@@ -211,7 +210,7 @@ def test_desfase_de_filas_de_motor_estructural_se_loguea(tmp_path, monkeypatch, 
     assert len(structure_record.sequence) == 3
 
     def _short_run(self, items, output_dir=None):
-        # Simula que el motor devolvio 1 fila menos de las esperadas.
+        # It simulates the engine returning one row fewer than expected.
         return [pd.DataFrame({
             "Accession": ["whatever"] * 2,
             "Residue": ["M", "G"],
@@ -229,18 +228,18 @@ def test_desfase_de_filas_de_motor_estructural_se_loguea(tmp_path, monkeypatch, 
     )
 
     assert len(df) == 2
-    assert any("posible" in msg.lower() and "desalineacion" in msg.lower() for msg in caplog.messages) or any(
-        "devolvio" in msg for msg in caplog.messages
+    assert any("possible" in msg.lower() and "misalignment" in msg.lower() for msg in caplog.messages) or any(
+        "returned" in msg for msg in caplog.messages
     )
 
 
-def test_cache_se_invalida_cuando_cambia_el_contenido_del_input(tmp_path, monkeypatch):
-    # Regresion real (un PDB multi-cadena corrido primero con estrategia
-    # 'longest' -pica el Fab del anticuerpo- y despues con 'explicit' -pica
-    # el antigeno real-): el cache anterior (keyed solo por input_stem, sin
-    # mirar el contenido real del FASTA/PDB) se reusaba en silencio pese a
-    # que el input real habia cambiado de cadena, mezclando datos de una
-    # cadena con resultados que decian ser de otra.
+def test_cache_is_invalidated_when_the_input_content_changes(tmp_path, monkeypatch):
+    # A real regression (a multi-chain PDB run first with the 'longest' strategy
+    # -- which picks the antibody's Fab -- and then with 'explicit' -- which picks
+    # the real antigen): the earlier cache (keyed on input_stem alone, without
+    # looking at the real content of the FASTA/PDB) was reused silently even
+    # though the real input had changed chain, mixing one chain's data with
+    # results that claimed to be another's.
     call_count = {"n": 0}
 
     def _counting_run(self, items, output_dir=None):
@@ -259,16 +258,16 @@ def test_cache_se_invalida_cuando_cambia_el_contenido_del_input(tmp_path, monkey
     df1 = _cached_raw_scores("BepiPred-3.0", cache_path, tmp_path / "_raw", fasta_v1, BepiPredEngine())
     assert call_count["n"] == 1
 
-    # Misma ruta de cache_path, pero el CONTENIDO del input cambio (simula
-    # una re-corrida con distinta cadena/estrategia de seleccion bajo el
-    # mismo input_stem): debe re-ejecutar, NO servir el cache viejo.
+    # The same cache_path, but the input's CONTENT changed (simulating a rerun
+    # with a different chain or selection strategy under the same input_stem):
+    # it must re-run, NOT serve the old cache.
     fasta_v1.write_text(">acc\nMKTAYIAKQRQISFVKSHFSRQ\n")
     df2 = _cached_raw_scores("BepiPred-3.0", cache_path, tmp_path / "_raw", fasta_v1, BepiPredEngine())
 
     assert call_count["n"] == 2
     assert df1["BepiPred-3.0 score"].iloc[0] != df2["BepiPred-3.0 score"].iloc[0]
 
-    # Sin cambios de contenido, la tercera llamada SI debe servir el cache.
+    # Without a change of content, the third call MUST serve the cache.
     df3 = _cached_raw_scores("BepiPred-3.0", cache_path, tmp_path / "_raw", fasta_v1, BepiPredEngine())
     assert call_count["n"] == 2
     assert df3["BepiPred-3.0 score"].iloc[0] == df2["BepiPred-3.0 score"].iloc[0]

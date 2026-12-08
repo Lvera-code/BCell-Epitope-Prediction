@@ -54,141 +54,143 @@ from src.utils.table_format import Column, print_fixed_width_table
 
 logger = setup_logger(__name__)
 
-_OUTPUT_COLUMNS = ["sequence", "iapred_score", "iapred_categoria"]
+_OUTPUT_COLUMNS = ["sequence", "iapred_score", "iapred_category"]
 
 
 def _resolve_binary() -> Path:
-    """Valida que el interprete, el script y la carpeta de modelos de IApred existan."""
+    """Check that IApred's interpreter, script and models directory exist."""
     python_bin = Path(Settings.IAPRED_PYTHON_BIN)
     home = Path(Settings.IAPRED_HOME)
     script = home / Settings.IAPRED_SCRIPT_NAME
     if not python_bin.is_file():
         raise EngineExecutionError(
-            f"No se encontro el interprete Python del venv de IApred en '{python_bin}'. "
-            "Ver README.md (Seccion 14) o apunta IAPRED_PYTHON_BIN a la ubicacion correcta."
+            f"The Python interpreter of the IApred venv was not found at '{python_bin}'. "
+            "See README.md (Section 14) or point IAPRED_PYTHON_BIN at the right location."
         )
     if not script.is_file():
         raise EngineExecutionError(
-            f"No se encontro el script 'IApred.py' en '{script}'. "
-            "Ver README.md (Seccion 14) o apunta IAPRED_HOME a la ubicacion correcta del clon."
+            f"The 'IApred.py' script was not found at '{script}'. "
+            "See README.md (Section 14) or point IAPRED_HOME at the clone's right location."
         )
     if not (home / "models").is_dir():
         raise EngineExecutionError(
-            f"No se encontro la carpeta 'models/' de IApred en '{home}'. "
-            "Este clon debe traer los pesos bundled (ver 'git clone https://github.com/sebamiles/IApred.git')."
+            f"IApred's 'models/' folder was not found at '{home}'. "
+            "This clone must ship the weights bundled (see 'git clone https://github.com/sebamiles/IApred.git')."
         )
     return script
 
 
 def predict_intrinsic_antigenicity(sequences: List[str], output_dir: Path, filename_prefix: str = "") -> pd.DataFrame:
-    """Evalua antigenicidad intrinseca de cada secuencia completa con IApred local.
+    """Assess each complete sequence's intrinsic antigenicity with local IApred.
 
     Args:
-        sequences: Secuencias a evaluar (tipicamente un unico constructo
-            ensamblado en Fase 8, pero acepta cualquier batch, sin el bug de
-            tamano 1 que si tienen AlgPred2/ToxinPred2). Vacio -> DataFrame vacio.
-        output_dir: Carpeta donde persistir el CSV crudo devuelto por IApred.
-        filename_prefix: Prefijo (tipicamente ``f"{input_stem}_"``) para el CSV crudo.
+        sequences: Sequences to evaluate (typically a single construct
+            assembled in Phase 8, though it accepts any batch, without the
+            batch-size-of-1 bug AlgPred2 and ToxinPred2 do have). Empty ->
+            empty DataFrame.
+        output_dir: Directory in which to persist the raw CSV IApred returns.
+        filename_prefix: Prefix (typically ``f"{input_stem}_"``) for the raw CSV.
 
     Returns:
-        DataFrame con columnas ``sequence``, ``iapred_score`` (rango
-        aproximado -3 a +3, ver el propio script) y ``iapred_categoria``
-        (``'Low'``/``'Moderate'``/``'High'``, texto crudo de IApred).
+        A DataFrame with the columns ``sequence``, ``iapred_score`` (roughly
+        in the range -3 to +3, see the script itself) and
+        ``iapred_category`` (``'Low'``/``'Moderate'``/``'High'``, IApred's
+        raw text).
 
     Raises:
-        EngineExecutionError: Si el venv/script no esta instalado, el
-            subproceso falla/excede el timeout, o el CSV de salida no tiene
-            el formato esperado.
+        EngineExecutionError: If the venv or the script is not installed, the
+            subprocess fails or exceeds the timeout, or the output CSV is not
+            in the expected format.
     """
     if not sequences:
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
 
     script = _resolve_binary()
     output_dir.mkdir(parents=True, exist_ok=True)
-    # Resuelto a absoluto: el subprocess de abajo corre con
-    # 'cwd=Settings.IAPRED_HOME', asi que un 'output_dir' relativo (default
-    # de Settings.FASTA_OUTPUT_DIR) se resolveria contra ESA carpeta, no la
-    # de pipeline.py -- mismo bug real confirmado en algpred_engine.py, ver
-    # su docstring inline.
+    # Resolved to absolute: the subprocess below runs with
+    # 'cwd=Settings.IAPRED_HOME', so a relative 'output_dir' (the default of
+    # Settings.FASTA_OUTPUT_DIR) would resolve against THAT directory rather
+    # than pipeline.py's -- the same real bug confirmed in algpred_engine.py,
+    # see its inline docstring.
     raw_csv_path = (output_dir / f"{filename_prefix}iapred_raw.csv").resolve()
 
     with tempfile.TemporaryDirectory(prefix="iapred_") as tmp:
         fasta_path = Path(tmp) / "candidates.fasta"
         with fasta_path.open("w", encoding="utf-8") as fh:
             for i, seq in enumerate(sequences):
-                fh.write(f">candidato_{i}\n{seq}\n")
+                fh.write(f">candidate_{i}\n{seq}\n")
 
         cmd = [
             Settings.IAPRED_PYTHON_BIN, str(script),
             str(fasta_path), str(raw_csv_path), "-v",
         ]
-        logger.info("Ejecutando IApred local: %s", " ".join(cmd))
+        logger.info("Running IApred locally: %s", " ".join(cmd))
         try:
             subprocess.run(cmd, check=True, capture_output=True, text=True,
                             timeout=Settings.IAPRED_TIMEOUT_SECONDS, cwd=Settings.IAPRED_HOME)
         except subprocess.CalledProcessError as exc:
             raise EngineExecutionError(
-                f"IApred termino con exit code {exc.returncode}: {(exc.stderr or '<sin stderr>')[:2000]}"
+                f"IApred finished with exit code {exc.returncode}: {(exc.stderr or '<no stderr>')[:2000]}"
             ) from exc
         except subprocess.TimeoutExpired as exc:
-            raise EngineExecutionError(f"IApred excedio el tiempo limite de {Settings.IAPRED_TIMEOUT_SECONDS}s.") from exc
+            raise EngineExecutionError(f"IApred exceeded the time limit of {Settings.IAPRED_TIMEOUT_SECONDS}s.") from exc
 
         if not raw_csv_path.is_file():
-            raise EngineExecutionError(f"IApred termino sin error pero no genero el CSV esperado en '{raw_csv_path}'.")
+            raise EngineExecutionError(f"IApred finished without error but did not write the expected CSV at '{raw_csv_path}'.")
 
         raw = pd.read_csv(raw_csv_path)
 
     expected_cols = {"Header", "Sequence_Length", "Intrinsic_Antigenicity_Score", "Antigenicity_Category"}
     if not expected_cols.issubset(raw.columns):
         raise EngineExecutionError(
-            f"El formato del CSV de IApred no coincide con lo esperado. Columnas encontradas: {list(raw.columns)}."
+            f"The CSV format of IApred does not match what was expected. Columns found: {list(raw.columns)}."
         )
     if len(raw) != len(sequences):
         raise EngineExecutionError(
-            f"IApred devolvio {len(raw)} fila(s), se esperaban {len(sequences)} (una por secuencia de entrada)."
+            f"IApred returned {len(raw)} row(s), {len(sequences)} were expected (one per input sequence)."
         )
 
-    # Bug/limitacion real de IApred verificada empiricamente (IApred.py linea
-    # ~116): para secuencias de MENOS de 20 aa, no calcula nada -- escribe el
-    # texto literal 'Sequence too short' en la columna de score (no un
-    # numero) y 'N/A' en la de categoria. Sin esta coercion, un consumidor
-    # que asuma 'iapred_score' siempre numerico (como
-    # ``print_iapred_report``, que formatea con ``:.4f``) revienta. Se
-    # detecta con ``pd.to_numeric(errors='coerce')`` -> NaN, y se reemplaza
-    # la categoria perdida (pandas ya la leyo como NaN: 'N/A' es un token de
-    # NA reconocido por defecto en ``pd.read_csv``) por un mensaje explicito,
-    # en vez de dejar un NaN silencioso sin explicacion.
+    # A real IApred bug/limitation verified empirically (IApred.py, line about
+    # 116): for sequences of FEWER than 20 aa it computes nothing -- it writes
+    # the literal text 'Sequence too short' in the score column (rather than a
+    # number) and 'N/A' in the category column. Without this coercion, a
+    # consumer that assumes 'iapred_score' is always numeric (such as
+    # ``print_iapred_report``, which formats with ``:.4f``) blows up. It is
+    # detected with ``pd.to_numeric(errors='coerce')`` -> NaN, and the lost
+    # category (pandas has already read it as NaN: 'N/A' is an NA token
+    # recognized by default in ``pd.read_csv``) is replaced by an explicit
+    # message rather than leaving a silent, unexplained NaN.
     scores = pd.to_numeric(raw["Intrinsic_Antigenicity_Score"], errors="coerce")
-    categorias = raw["Antigenicity_Category"].tolist()
+    categories = raw["Antigenicity_Category"].tolist()
     too_short_mask = scores.isna()
-    categorias = [
-        "No evaluado (secuencia < 20 aa)" if is_short and pd.isna(cat) else cat
-        for is_short, cat in zip(too_short_mask, categorias)
+    categories = [
+        "Not evaluated (sequence < 20 aa)" if is_short and pd.isna(cat) else cat
+        for is_short, cat in zip(too_short_mask, categories)
     ]
 
     result = pd.DataFrame(
         {
             "sequence": sequences,
             "iapred_score": scores.tolist(),
-            "iapred_categoria": categorias,
+            "iapred_category": categories,
         }
     )
     return result[_OUTPUT_COLUMNS]
 
 
 def print_iapred_report(report_df: pd.DataFrame) -> None:
-    """Imprime el informe de antigenicidad intrinseca del constructo."""
+    """Print the construct's intrinsic antigenicity report."""
     if report_df.empty:
-        print("No hay secuencias candidatas para evaluar antigenicidad.")
+        print("There are no candidate sequences whose antigenicity could be evaluated.")
         return
 
     columns = [
         Column("Score", lambda r: f"{r.iapred_score:.4f}" if pd.notna(r.iapred_score) else "-", 10, ">"),
-        Column("Categoria", lambda r: r.iapred_categoria, 30, ">"),
+        Column("Category", lambda r: r.iapred_category, 30, ">"),
     ]
     print_fixed_width_table(report_df.itertuples(index=False), columns)
 
-    categoria = report_df.iloc[0]["iapred_categoria"]
+    category = report_df.iloc[0]["iapred_category"]
     score = report_df.iloc[0]["iapred_score"]
     score_txt = f"{score:.4f}" if pd.notna(score) else "-"
-    print(f"\nResumen antigenicidad: {categoria} (score {score_txt}).")
+    print(f"\nAntigenicity summary: {category} (score {score_txt}).")

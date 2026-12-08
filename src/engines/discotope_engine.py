@@ -28,7 +28,7 @@ This engine, like BepiPred/EpiDope, makes NO business adjustment to the
 accession: it reports ``Path(pdb_path).stem`` as-is (for example
 ``'7C4S_chain_A'``, the name of the single-chain PDB it received), never
 the raw ``'pdb'`` column of DiscoTope's CSV (which carries its own composite
-format ``'{stem}_{cadena}'``, not directly comparable). Reconciling that
+format ``'{stem}_{chain}'``, not directly comparable). Reconciling that
 value with the "real" accession (``StructureRecord.accession``, without the
 ``_chain_<id>`` suffix) is the orchestrator's responsibility (``pipeline.py``, Phase 2),
 which already has the complete ``StructureRecord`` in hand, the same division of
@@ -49,6 +49,7 @@ from src.engines.epitope_mapping import extract_epitope_regions
 from src.engines.epitope_mapping import print_epitope_table as _print_epitope_table
 from src.utils.exceptions import DiscoTopeExecutionError
 from src.utils.logger_config import setup_logger
+from src.utils.resource_limits import memory_limit_preexec_fn
 
 logger = setup_logger(__name__)
 
@@ -59,68 +60,66 @@ RSA_COLUMN = "DiscoTope-3.0 rsa"
 PLDDT_COLUMN = "DiscoTope-3.0 pLDDT"
 ALPHAFOLD_STRUC_FLAG_COLUMN = "DiscoTope-3.0 alphafold_struc_flag"
 
-# Columnas confirmadas EMPIRICAMENTE corriendo la instalacion real (el CSV
-# real trae mas columnas que las documentadas explicitamente en el README:
+# Columns confirmed EMPIRICALLY by running the real installation (the real CSV
+# carries more columns than the README documents explicitly:
 # 'pdb,chain,res_id,residue,DiscoTope-3.0_score,calibrated_score,epitope,
-# rsa,pLDDTs,length,alphafold_struc_flag'). Se usa 'calibrated_score', NO la
-# 'DiscoTope-3.0_score' cruda (0-1) -- ver ADR "Por que calibrated_score" mas
-# abajo. 'res_id' se ignora a favor del orden de filas (mismo criterio
-# posicional que el resto del pipeline), 'epitope' (booleano propio de
-# DiscoTope) y 'pdb' se ignoran (ver ADR de reconciliacion de accession).
+# rsa,pLDDTs,length,alphafold_struc_flag'). 'calibrated_score' is used, NOT
+# the raw 'DiscoTope-3.0_score' (0-1) -- see the ADR "Why calibrated_score"
+# below. 'res_id' is ignored in favour of the row order (the same positional
+# criterion as the rest of the pipeline), and 'epitope' (DiscoTope's own
+# boolean) and 'pdb' are ignored (see the accession reconciliation ADR).
 _RAW_RESIDUE_COLUMN = "residue"
 _RAW_SCORE_COLUMN = "calibrated_score"
 
-# Retenidas para Proyecto 3/BoltzGen (ver ADR "Por que se retienen
-# rsa/pLDDTs/alphafold_struc_flag" mas abajo). OPCIONALES a proposito: ningun
-# consumidor de Project 1 las requeria hasta ahora (por eso se descartaban),
-# asi que si una version futura de DiscoTope-3.0 deja de emitirlas, el
-# pipeline de Project 1 no debe romperse -- se completan con NA, nunca con un
-# KeyError.
+# Retained for Project 3/BoltzGen (see the ADR "Why rsa/pLDDTs/
+# alphafold_struc_flag are retained" below). OPTIONAL on purpose: no consumer
+# in Project 1 required them until now (which is why they were discarded), so
+# if a future version of DiscoTope-3.0 stops emitting them, Project 1's
+# pipeline must not break -- they are filled with NA, never with a KeyError.
 _RAW_RSA_COLUMN = "rsa"
 _RAW_PLDDT_COLUMN = "pLDDTs"
 _RAW_ALPHAFOLD_STRUC_FLAG_COLUMN = "alphafold_struc_flag"
 
-# ADR -- por que se retienen rsa/pLDDTs/alphafold_struc_flag
+# ADR -- why rsa/pLDDTs/alphafold_struc_flag are retained
 # ----------------------------------------------------------------
-# Encontradas auditando el input de Proyecto 3 (BoltzGen): DiscoTope-3.0 ya
-# las calcula, pero hasta ahora se descartaban en '_load_raw_scores' junto
-# con el resto de columnas no usadas. Ninguna influye en 'calibrated_score'
-# como filtro adicional en Project 1 -- se retienen como metadata pura,
-# mismo patron no-decisorio que 'tmbed_masked'/'glycosylated'.
-# - 'rsa' (accesibilidad solvente relativa, por residuo): distinto de
-#   'tmbed_masked' -- TMbed detecta "esta insertado en membrana/es
-#   intracelular" (contexto de dominio), 'rsa' detecta "esta enterrado
-#   dentro del propio plegamiento del dominio soluble" (fenomeno distinto,
-#   un motor de antigenicidad puede puntuar alto una ventana secuencialmente
-#   plausible que en 3D no es accesible).
-# - 'pLDDTs'/'alphafold_struc_flag' (confianza por residuo de la estructura,
-#   y si el input es un modelo predicho -AlphaFold- o experimental):
-#   relevante para dianas futuras de Proyecto 3 sin estructura experimental
-#   resuelta -- disenar contra una ventana de baja confianza estructural es
-#   construir sobre una hipotesis 3D poco fiable.
+# Found while auditing Project 3's (BoltzGen) input: DiscoTope-3.0 already
+# computes them, but until now they were discarded in '_load_raw_scores' along
+# with the other unused columns. None influences 'calibrated_score' as an
+# additional filter in Project 1 -- they are retained as pure metadata, the
+# same non-deciding pattern as 'tmbed_masked'/'glycosylated'.
+# - 'rsa' (relative solvent accessibility, per residue): different from
+#   'tmbed_masked' -- TMbed detects "this is inserted in the membrane or is
+#   intracellular" (domain context), whereas 'rsa' detects "this is buried
+#   inside the soluble domain's own fold" (a different phenomenon: an
+#   antigenicity engine may score highly a window that is plausible
+#   sequentially yet inaccessible in 3D).
+# - 'pLDDTs'/'alphafold_struc_flag' (the structure's per-residue confidence,
+#   and whether the input is a predicted model -AlphaFold- or experimental):
+#   relevant for future Project 3 targets without an experimentally solved
+#   structure -- designing against a window of low structural confidence is
+#   building on an unreliable 3D hypothesis.
 
-# ADR -- por que 'calibrated_score' y no 'DiscoTope-3.0_score'
+# ADR -- why 'calibrated_score' and not 'DiscoTope-3.0_score'
 # ----------------------------------------------------------------
-# La columna cruda 'DiscoTope-3.0_score' (0.00-1.00) requeriria un umbral
-# CALIBRADO A MANO contra una estructura de ejemplo (p. ej. 7c4s) -- una
-# limitacion real, sin respaldo de los autores. 'calibrated_score' es una
-# columna DISTINTA que el propio
-# DiscoTope-3.0 ya calcula (normalizada por longitud de cadena y superficie
-# accesible, ver README oficial) y para la que los autores SI publican
-# umbrales de referencia con recall esperado (confirmado via el paper,
-# Frontiers in Immunology 2024): ~0.40 (top 70mo percentil, recall ~70%,
-# "low"), ~0.90 ("moderate", el default del propio flag CLI
-# '--calibrated_score_epi_threshold'), ~1.51 (top 30mo percentil, mayor
-# precision/menor recall, "higher"). Usar esta columna reemplaza una
-# calibracion casera por la calibracion oficial de los autores.
+# The raw 'DiscoTope-3.0_score' column (0.00-1.00) would require a threshold
+# CALIBRATED BY HAND against an example structure (7c4s, say) -- a real
+# limitation, with no backing from the authors. 'calibrated_score' is a
+# DIFFERENT column that DiscoTope-3.0 itself already computes (normalized by
+# chain length and accessible surface, see the official README) and for which
+# the authors DO publish reference thresholds with expected recall (confirmed
+# through the paper, Frontiers in Immunology 2024): about 0.40 (the top 70th
+# percentile, recall about 70%, "low"), about 0.90 ("moderate", the default of
+# the CLI flag '--calibrated_score_epi_threshold' itself), about 1.51 (the top
+# 30th percentile, higher precision and lower recall, "higher"). Using this
+# column replaces a home-made calibration with the authors' official one.
 
 
 class DiscoTopeEngine(BaseEngine[str, pd.DataFrame]):
-    """Ejecuta DiscoTope-3.0 LOCALMENTE (subprocess) para cada PDB de una sola cadena.
+    """Run DiscoTope-3.0 LOCALLY (subprocess) for each single-chain PDB.
 
-    Uso exclusivo de inferencia cruda: no aplica ningun umbral de mapeo de
-    regiones aqui mas alla de lo estrictamente necesario para el CLI (ver
-    :func:`extract_epitopes` para el filtrado local de Fase 3).
+    For raw inference only: it applies no region-mapping threshold here beyond
+    what the CLI strictly requires (see :func:`extract_epitopes` for Phase 3's
+    local filtering).
     """
 
     def __init__(
@@ -142,48 +141,48 @@ class DiscoTopeEngine(BaseEngine[str, pd.DataFrame]):
         return self._install_path / "models"
 
     def _validate_installation(self) -> None:
-        """Comprueba que el entorno local de DiscoTope-3.0 este instalado y accesible.
+        """Check that DiscoTope-3.0's local environment is installed and reachable.
 
         Raises:
-            DiscoTopeExecutionError: Con instrucciones de instalacion completas
-                (a diferencia de BepiPred-3.0, DiscoTope-3.0 es instalable
-                directo via git+pip, sin solicitud academica) si falta el
-                entorno, el script principal o los pesos del ensemble XGBoost.
+            DiscoTopeExecutionError: With complete installation instructions
+                (unlike BepiPred-3.0, DiscoTope-3.0 is installable directly
+                through git+pip, with no academic request) if the environment,
+                the main script or the XGBoost ensemble weights are missing.
         """
         python_path = Path(self._python_bin)
         if not python_path.is_file():
             raise DiscoTopeExecutionError(
-                f"No se encontro el interprete Python de DiscoTope-3.0 en '{python_path}'. "
-                f"Instala DiscoTope-3.0 en un entorno virtual dedicado ({Settings.DISCOTOPE_DOWNLOAD_URL}):\n"
+                f"The DiscoTope-3.0 Python interpreter was not found at '{python_path}'. "
+                f"Install DiscoTope-3.0 in a dedicated virtual environment ({Settings.DISCOTOPE_DOWNLOAD_URL}):\n"
                 f"  git clone {Settings.DISCOTOPE_DOWNLOAD_URL} {self._install_path}\n"
                 f"  python3 -m venv .venv-discotope && .venv-discotope/bin/pip install -r "
                 f"{self._install_path}/requirements.txt\n"
                 f"  .venv-discotope/bin/pip install {self._install_path}\n"
-                "Ver README.md - Seccion de Instalacion."
+                "See README.md - Installation section."
             )
 
         if not self._main_script_path().is_file():
             raise DiscoTopeExecutionError(
-                f"No se encontro '{self._main_script_path()}'. Verifica que "
-                f"DISCOTOPE_INSTALL_PATH ('{self._install_path}') apunte al clon de "
+                f"'{self._main_script_path()}' was not found. Check that "
+                f"DISCOTOPE_INSTALL_PATH ('{self._install_path}') points at the clone of "
                 f"{Settings.DISCOTOPE_DOWNLOAD_URL}."
             )
 
         if not self._models_dir().is_dir() or not any(self._models_dir().glob("*.json")):
             raise DiscoTopeExecutionError(
-                f"No se encontraron los pesos del ensemble XGBoost de DiscoTope-3.0 en "
-                f"'{self._models_dir()}'. Descomprime 'models.zip' dentro del repo clonado:\n"
+                f"The weights of the DiscoTope-3.0 XGBoost ensemble were not found at "
+                f"'{self._models_dir()}'. Unzip 'models.zip' inside the cloned repo:\n"
                 f"  cd {self._install_path} && unzip models.zip"
             )
 
     def _build_env(self) -> dict:
-        """Redirige el cache de pesos de ESM-IF1 (torch hub) a una ruta persistente propia.
+        """Redirect the ESM-IF1 (torch hub) weight cache to a persistent path of our own.
 
-        ESM-IF1 (usado internamente por DiscoTope-3.0 para las
-        representaciones de inverse folding) descarga sus pesos via el cache
-        estandar de ``torch.hub`` en la primera corrida. Fijar ``TORCH_HOME``
-        a ``Settings.DISCOTOPE_WEIGHTS_CACHE_DIR`` (fuera del repo del
-        proyecto) evita volver a descargarlos en cada entorno/corrida nueva.
+        ESM-IF1 (used internally by DiscoTope-3.0 for the inverse-folding
+        representations) downloads its weights through the standard
+        ``torch.hub`` cache on the first run. Pinning ``TORCH_HOME`` to
+        ``Settings.DISCOTOPE_WEIGHTS_CACHE_DIR`` (outside the project's repo)
+        avoids downloading them again in every new environment or run.
         """
         self._weights_cache_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
@@ -191,24 +190,25 @@ class DiscoTopeEngine(BaseEngine[str, pd.DataFrame]):
         return env
 
     def run(self, items: Sequence[str], output_dir: Optional[Path] = None) -> List[pd.DataFrame]:
-        """Corre DiscoTope-3.0 localmente sobre cada PDB de una sola cadena en ``items``.
+        """Run DiscoTope-3.0 locally over each single-chain PDB in ``items``.
 
         Args:
-            items: Rutas locales a PDB de una sola cadena (ver
+            items: Local paths to single-chain PDBs (see
                 ``StructureRecord.chain_pdb_path``).
-            output_dir: Carpeta donde guardar los artefactos crudos generados
-                por DiscoTope-3.0 para cada PDB de ``items`` (subcarpeta por
-                ``stem``). Si es ``None``, usa ``Settings.DISCOTOPE_OUTPUT_DIR``.
+            output_dir: Directory in which to save the raw artefacts
+                DiscoTope-3.0 generates for each PDB of ``items`` (one
+                subdirectory per ``stem``). If ``None``, it uses
+                ``Settings.DISCOTOPE_OUTPUT_DIR``.
 
         Returns:
-            Lista de DataFrames con los scores crudos por residuo (columnas
-            ``Accession``/``Residue``/``DiscoTope-3.0 score``), en el mismo
-            orden que ``items``, sin ningun filtrado.
+            A list of DataFrames holding the raw per-residue scores (the
+            columns ``Accession``/``Residue``/``DiscoTope-3.0 score``), in the
+            same order as ``items``, without any filtering.
 
         Raises:
-            DiscoTopeExecutionError: Si la instalacion local no existe, el
-                subproceso falla, excede el timeout, o la salida no tiene el
-                formato esperado.
+            DiscoTopeExecutionError: If the local installation does not exist,
+                the subprocess fails, it exceeds the timeout, or the output is
+                not in the expected format.
         """
         self._validate_installation()
 
@@ -223,7 +223,7 @@ class DiscoTopeEngine(BaseEngine[str, pd.DataFrame]):
     def _run_single(self, pdb_path: str, result_dir: Optional[Path] = None) -> pd.DataFrame:
         pdb = Path(pdb_path)
         if not pdb.is_file():
-            raise FileNotFoundError(f"No se encontro el PDB de entrada: {pdb}")
+            raise FileNotFoundError(f"The input PDB was not found: {pdb}")
 
         result_dir = result_dir or (Settings.DISCOTOPE_OUTPUT_DIR / pdb.stem)
         result_dir.mkdir(parents=True, exist_ok=True)
@@ -236,7 +236,7 @@ class DiscoTopeEngine(BaseEngine[str, pd.DataFrame]):
             "--models_dir", str(self._models_dir().resolve()),
         ]
 
-        logger.info("Ejecutando DiscoTope-3.0 local para '%s': %s", pdb.name, " ".join(cmd))
+        logger.info("Running DiscoTope-3.0 locally for '%s': %s", pdb.name, " ".join(cmd))
         try:
             subprocess.run(
                 cmd,
@@ -245,54 +245,55 @@ class DiscoTopeEngine(BaseEngine[str, pd.DataFrame]):
                 text=True,
                 timeout=Settings.DISCOTOPE_TIMEOUT_SECONDS,
                 env=self._build_env(),
+                preexec_fn=memory_limit_preexec_fn(Settings.DISCOTOPE_MAX_MEMORY_MB),
             )
         except subprocess.CalledProcessError as exc:
             raise DiscoTopeExecutionError(
-                f"DiscoTope-3.0 termino con exit code {exc.returncode} para '{pdb.name}'. "
-                f"stderr: {(exc.stderr or '<vacio>')[:2000]}"
+                f"DiscoTope-3.0 finished with exit code {exc.returncode} for '{pdb.name}'. "
+                f"stderr: {(exc.stderr or '<empty>')[:2000]}"
             ) from exc
         except subprocess.TimeoutExpired as exc:
             raise DiscoTopeExecutionError(
-                f"DiscoTope-3.0 excedio el tiempo limite de {Settings.DISCOTOPE_TIMEOUT_SECONDS}s "
-                f"para '{pdb.name}'. Aumenta DISCOTOPE_TIMEOUT_SECONDS si la estructura es muy "
-                "grande o el hardware es lento (CPU vs GPU)."
+                f"DiscoTope-3.0 exceeded the time limit of {Settings.DISCOTOPE_TIMEOUT_SECONDS}s "
+                f"for '{pdb.name}'. Raise DISCOTOPE_TIMEOUT_SECONDS if the structure is very "
+                "large or the hardware is slow (CPU vs GPU)."
             ) from exc
 
         return self._load_raw_scores(result_dir, accession=pdb.stem)
 
     @staticmethod
     def _load_raw_scores(result_dir: Path, accession: str) -> pd.DataFrame:
-        """Localiza y carga el (unico) CSV '*_discotope3.csv' que escribe DiscoTope-3.0."""
+        """Locate and load the (single) '*_discotope3.csv' DiscoTope-3.0 writes."""
         csv_files = sorted(Path(p) for p in glob.glob(str(result_dir / "**" / "*_discotope3.csv"), recursive=True))
         if not csv_files:
             found = sorted(p.name for p in result_dir.rglob("*") if p.is_file())
             raise DiscoTopeExecutionError(
-                f"No se encontro ningun CSV de salida '*_discotope3.csv' en '{result_dir}'. "
-                f"Archivos generados por DiscoTope-3.0: {found or '<ninguno>'}."
+                f"No '*_discotope3.csv' output CSV was found at '{result_dir}'. "
+                f"Files produced by DiscoTope-3.0: {found or '<none>'}."
             )
         if len(csv_files) > 1:
             raise DiscoTopeExecutionError(
-                f"Se encontro mas de un CSV de salida en '{result_dir}' ({[c.name for c in csv_files]}): "
-                "se esperaba exactamente uno, ya que el PDB de entrada deberia contener una sola "
-                "cadena (ver StructureRecord.chain_pdb_path). Verifica que el PDB de entrada no "
-                "tenga mas de una cadena."
+                f"More than one output CSV was found at '{result_dir}' ({[c.name for c in csv_files]}): "
+                "exactly one was expected, since the input PDB should hold a single "
+                "chain (see StructureRecord.chain_pdb_path). Check that the input PDB does "
+                "not have more than one chain."
             )
 
         df = pd.read_csv(csv_files[0])
         missing = {_RAW_RESIDUE_COLUMN, _RAW_SCORE_COLUMN} - set(df.columns)
         if missing:
             raise DiscoTopeExecutionError(
-                f"El CSV de salida '{csv_files[0]}' no contiene las columnas esperadas "
-                f"{sorted(missing)}. Columnas encontradas: {list(df.columns)}."
+                f"The output CSV '{csv_files[0]}' does not hold the expected columns "
+                f"{sorted(missing)}. Columns found: {list(df.columns)}."
             )
 
         df = df.rename(columns={_RAW_RESIDUE_COLUMN: RESIDUE_COLUMN, _RAW_SCORE_COLUMN: SCORE_COLUMN})
         df.insert(0, ACCESSION_COLUMN, accession)
 
-        # rsa/pLDDTs/alphafold_struc_flag son OPCIONALES (ver ADR arriba): si la
-        # instalacion real de DiscoTope-3.0 no las emite, se completan con NA en
-        # vez de fallar -- ningun consumidor existente de Project 1 las requeria
-        # antes de esto, asi que no deben convertirse en un nuevo punto de fallo.
+        # rsa/pLDDTs/alphafold_struc_flag are OPTIONAL (see the ADR above): if
+        # the real DiscoTope-3.0 installation does not emit them, they are filled
+        # with NA instead of failing -- no existing Project 1 consumer required
+        # them before this, so they must not become a new point of failure.
         for raw_col, public_col in (
             (_RAW_RSA_COLUMN, RSA_COLUMN),
             (_RAW_PLDDT_COLUMN, PLDDT_COLUMN),
@@ -313,32 +314,33 @@ def extract_epitopes(
     window_size: int = Settings.DISCOTOPE_WINDOW_SIZE,
     max_gap_residues: int = Settings.DISCOTOPE_MAX_GAP_RESIDUES,
 ) -> pd.DataFrame:
-    """Fase 3 (DiscoTope-3.0): mapea regiones de epitopo con la misma ventana deslizante.
+    """Phase 3 (DiscoTope-3.0): map epitope regions with the same sliding window.
 
-    Logica identica a ``bepipred_engine.extract_epitopes``/``epidope_engine.extract_epitopes``
-    (ver ``src.engines.epitope_mapping.extract_epitope_regions``), aplicada
-    sobre los scores crudos de DiscoTope-3.0. El umbral por defecto
-    (``Settings.DISCOTOPE_THRESHOLD`` = 0.90) es el propio de DiscoTope-3.0 y
-    NO es comparable en escala al de BepiPred/EpiDope: cada motor conserva su
-    propio umbral y sus propios parametros de ventana.
+    Logic identical to
+    ``bepipred_engine.extract_epitopes``/``epidope_engine.extract_epitopes``
+    (see ``src.engines.epitope_mapping.extract_epitope_regions``), applied to
+    DiscoTope-3.0's raw scores. The default threshold
+    (``Settings.DISCOTOPE_THRESHOLD`` = 0.90) is DiscoTope-3.0's own and is
+    NOT comparable in scale to BepiPred's or EpiDope's: each engine keeps its
+    own threshold and its own window parameters.
 
-    Nota biologica: a diferencia de BepiPred-3.0/EpiDope, DiscoTope-3.0 puntua
-    epitopos CONFORMACIONALES (parches 3D que pueden ser discontinuos en la
-    secuencia lineal). Colapsar su score a regiones contiguas via ventana
-    deslizante es una simplificacion deliberada para mantener el resto del
-    pipeline (Fase 4 BLASTp, Fase 5 NetMHCIIpan) operando sobre peptidos
-    lineales sintetizables, igual que con EpiDope.
+    A biological note: unlike BepiPred-3.0 and EpiDope, DiscoTope-3.0 scores
+    CONFORMATIONAL epitopes (3D patches that may be discontinuous in linear
+    sequence). Collapsing its score into contiguous regions through a sliding
+    window is a deliberate simplification that keeps the rest of the pipeline
+    (Phase 4 BLASTp, Phase 5 NetMHCIIpan) operating on linear, synthesizable
+    peptides, as with EpiDope.
 
     Returns:
-        DataFrame con una fila por region de epitopo: ``accession``,
-        ``start``, ``end``, ``length``, ``mean_score``, ``max_score`` y
+        A DataFrame with one row per epitope region: ``accession``,
+        ``start``, ``end``, ``length``, ``mean_score``, ``max_score`` and
         ``sequence``.
     """
     missing = {ACCESSION_COLUMN, SCORE_COLUMN} - set(raw_scores_df.columns)
     if missing:
         raise DiscoTopeExecutionError(
-            f"El DataFrame de entrada no contiene las columnas requeridas {sorted(missing)}. "
-            f"Columnas encontradas: {list(raw_scores_df.columns)}."
+            f"The input DataFrame does not hold the required columns {sorted(missing)}. "
+            f"Columns found: {list(raw_scores_df.columns)}."
         )
 
     return extract_epitope_regions(
@@ -354,8 +356,8 @@ def extract_epitopes(
 
 
 def print_epitope_table(epitopes_df: pd.DataFrame) -> None:
-    """Imprime la tabla final de epitopos filtrados (DiscoTope-3.0) en consola."""
+    """Print the final table of filtered epitopes (DiscoTope-3.0) to the console."""
     _print_epitope_table(
         epitopes_df,
-        empty_message="No se encontraron epitopos (DiscoTope-3.0) que superen el threshold y la longitud minima.",
+        empty_message="No epitopes (DiscoTope-3.0) above the threshold and the minimum length were found.",
     )

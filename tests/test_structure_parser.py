@@ -1,8 +1,7 @@
-"""Tests de Fase 1.5 (src/utils/structure_parser.py).
+"""Tests of Phase 1.5 (src/utils/structure_parser.py).
 
-PDBs sintéticos minimos (2-4 residuos) construidos aqui mismo, sin descargas
-de red ni dependencia de ningun binario externo (gemmi es una libreria pura,
-sin subprocess).
+Minimal synthetic PDBs (2-4 residues) built here, without network downloads or
+dependence on any external binary (gemmi is a pure library, with no subprocess).
 """
 
 import pytest
@@ -55,7 +54,7 @@ def _write(tmp_path, name, content):
     return p
 
 
-def test_residuos_modificados_se_resuelven_via_ccd(tmp_path):
+def test_modified_residues_are_resolved_through_the_ccd(tmp_path):
     pdb_path = _write(tmp_path, "modres.pdb", PDB_WITH_MODIFIED_RESIDUES)
     output_dir = tmp_path / "out"
 
@@ -66,10 +65,10 @@ def test_residuos_modificados_se_resuelven_via_ccd(tmp_path):
     assert record.fasta_path.is_file()
     assert record.fasta_path.read_text().splitlines()[0] == f">{record.accession}"
     assert record.chain_pdb_path.is_file()
-    assert record.pdb_path == pdb_path  # original sin modificar
+    assert record.pdb_path == pdb_path  # the original, unmodified
 
 
-def test_position_mapping_columnas_y_numeracion(tmp_path):
+def test_position_mapping_columns_and_numbering(tmp_path):
     pdb_path = _write(tmp_path, "modres.pdb", PDB_WITH_MODIFIED_RESIDUES)
     record = parse_structure(pdb_path, tmp_path / "out")
 
@@ -83,20 +82,20 @@ def test_position_mapping_columnas_y_numeracion(tmp_path):
     assert mapping["residue_letter"].tolist() == ["M", "M", "S", "G"]
     assert (mapping["accession"] == record.accession).all()
     assert (mapping["chain_id"] == "A").all()
-    # Sin SEQRES en el PDB de entrada: fallback declara la entidad como
-    # "exactamente lo observado", label_seq_id coincide con fasta_position.
+    # Without SEQRES in the input PDB: the fallback declares the entity as
+    # "exactly what is observed", and label_seq_id agrees with fasta_position.
     assert mapping["label_seq_id"].tolist() == [1, 2, 3, 4]
 
 
-PDB_CON_SEQRES_Y_HUECO = (
+PDB_WITH_SEQRES_AND_GAP = (
     "HEADER    TEST\n"
     "SEQRES   1 A    6  MET PRO TRP THR TYR ASN\n"
     "ATOM      1  N   MET A   1      11.104  13.207   2.100  1.00 20.00           N\n"
     "ATOM      2  CA  MET A   1      12.560  13.207   2.100  1.00 20.00           C\n"
     "ATOM      3  N   PRO A   2      13.100  14.600   2.100  1.00 20.00           N\n"
     "ATOM      4  CA  PRO A   2      13.600  15.100   2.100  1.00 20.00           C\n"
-    # Residuos 3 y 4 del SEQRES (TRP, THR) no tienen registro ATOM: hueco de densidad.
-    # TYR/ASN (unicos en la secuencia, sin ambiguedad de alineamiento) si estan resueltos.
+    # Residues 3 and 4 of SEQRES (TRP, THR) have no ATOM record: a density gap.
+    # TYR/ASN (unique in the sequence, without alignment ambiguity) are resolved.
     "ATOM      5  N   TYR A   5      16.500  16.700   2.100  1.00 20.00           N\n"
     "ATOM      6  CA  TYR A   5      17.000  17.700   2.100  1.00 20.00           C\n"
     "ATOM      7  N   ASN A   6      18.500  18.700   2.100  1.00 20.00           N\n"
@@ -105,39 +104,39 @@ PDB_CON_SEQRES_Y_HUECO = (
 )
 
 
-def test_label_seq_id_no_coincide_con_fasta_position_cuando_hay_hueco_real(tmp_path):
-    """Verificacion end-to-end (hallazgo BoltzGen/Fase 0):
+def test_label_seq_id_differs_from_fasta_position_when_there_is_a_real_gap(tmp_path):
+    """An end-to-end verification (the BoltzGen/Phase 0 finding):
 
-    fasta_position es secuencial sobre ATMSEQ (solo residuos con
-    coordenadas, sin huecos). label_seq_id es secuencial sobre la entidad
-    completa declarada en SEQRES (incluye los residuos sin coordenadas) --
-    deben DIVERGIR exactamente en el tamano del hueco. Reproduce en
-    miniatura lo observado en 7OH1/7BEP del panel de validacion real.
+    fasta_position is sequential over ATMSEQ (residues with coordinates alone,
+    without gaps). label_seq_id is sequential over the complete entity declared
+    in SEQRES (which includes the residues without coordinates) -- they must
+    DIVERGE by exactly the size of the gap. This reproduces in miniature what
+    was observed in 7OH1/7BEP of the real validation panel.
     """
-    pdb_path = _write(tmp_path, "hueco.pdb", PDB_CON_SEQRES_Y_HUECO)
+    pdb_path = _write(tmp_path, "gap.pdb", PDB_WITH_SEQRES_AND_GAP)
     record = parse_structure(pdb_path, tmp_path / "out")
 
     mapping = record.position_mapping
-    assert mapping["fasta_position"].tolist() == [1, 2, 3, 4]  # ATMSEQ: MET,PRO,TYR,ASN sin huecos
-    assert mapping["pdb_seqid"].tolist() == [1, 2, 5, 6]  # auth_seqid: hueco real 2->5
-    assert mapping["label_seq_id"].tolist() == [1, 2, 5, 6]  # label_seq_id sigue al SEQRES, no a fasta_position
+    assert mapping["fasta_position"].tolist() == [1, 2, 3, 4]  # ATMSEQ: MET,PRO,TYR,ASN with no gaps
+    assert mapping["pdb_seqid"].tolist() == [1, 2, 5, 6]  # auth_seqid: a real gap 2->5
+    assert mapping["label_seq_id"].tolist() == [1, 2, 5, 6]  # label_seq_id follows SEQRES, not fasta_position
 
 
-def test_multi_cadena_estrategia_longest_elige_la_mas_larga(tmp_path):
+def test_multi_chain_longest_strategy_picks_the_longest_one(tmp_path):
     pdb_path = _write(tmp_path, "multi.pdb", PDB_MULTI_CHAIN)
 
     record = parse_structure(pdb_path, tmp_path / "out", chain_selection_strategy="longest")
 
-    assert record.chain_id == "B"  # B tiene 3 residuos, A tiene 2
+    assert record.chain_id == "B"  # B has 3 residues, A has 2
     assert record.sequence == "MAG"
 
-    # El PDB de una sola cadena debe contener SOLO la cadena elegida (B), no la A.
+    # The single-chain PDB must hold ONLY the chosen chain (B), not A.
     chain_pdb_text = record.chain_pdb_path.read_text()
     atom_chain_ids = {line[21] for line in chain_pdb_text.splitlines() if line.startswith("ATOM")}
     assert atom_chain_ids == {"B"}
 
 
-def test_multi_cadena_estrategia_explicit_respeta_chain_id(tmp_path):
+def test_multi_chain_explicit_strategy_respects_chain_id(tmp_path):
     pdb_path = _write(tmp_path, "multi.pdb", PDB_MULTI_CHAIN)
 
     record = parse_structure(
@@ -148,14 +147,14 @@ def test_multi_cadena_estrategia_explicit_respeta_chain_id(tmp_path):
     assert record.sequence == "VA"
 
 
-def test_estrategia_explicit_sin_chain_id_lanza_error(tmp_path):
+def test_explicit_strategy_without_a_chain_id_raises_error(tmp_path):
     pdb_path = _write(tmp_path, "multi.pdb", PDB_MULTI_CHAIN)
 
     with pytest.raises(StructureParsingError):
         parse_structure(pdb_path, tmp_path / "out", chain_selection_strategy="explicit", explicit_chain_id="")
 
 
-def test_estrategia_explicit_con_chain_id_inexistente_lanza_error(tmp_path):
+def test_explicit_strategy_with_a_nonexistent_chain_id_raises_error(tmp_path):
     pdb_path = _write(tmp_path, "multi.pdb", PDB_MULTI_CHAIN)
 
     with pytest.raises(StructureParsingError):
@@ -164,19 +163,19 @@ def test_estrategia_explicit_con_chain_id_inexistente_lanza_error(tmp_path):
         )
 
 
-def test_sin_cadena_proteica_valida_lanza_structure_parsing_error(tmp_path):
+def test_no_valid_protein_chain_raises_structure_parsing_error(tmp_path):
     pdb_path = _write(tmp_path, "waters.pdb", PDB_ONLY_WATERS)
 
     with pytest.raises(StructureParsingError):
         parse_structure(pdb_path, tmp_path / "out")
 
 
-def test_archivo_inexistente_lanza_file_not_found(tmp_path):
+def test_a_nonexistent_file_raises_file_not_found(tmp_path):
     with pytest.raises(FileNotFoundError):
         parse_structure(tmp_path / "no_existe.pdb", tmp_path / "out")
 
 
-def test_accession_deriva_del_stem_del_archivo(tmp_path):
-    pdb_path = _write(tmp_path, "mi_estructura_custom.pdb", PDB_WITH_MODIFIED_RESIDUES)
+def test_accession_is_derived_from_the_file_stem(tmp_path):
+    pdb_path = _write(tmp_path, "my_custom_structure.pdb", PDB_WITH_MODIFIED_RESIDUES)
     record = parse_structure(pdb_path, tmp_path / "out")
-    assert record.accession == "mi_estructura_custom"
+    assert record.accession == "my_custom_structure"

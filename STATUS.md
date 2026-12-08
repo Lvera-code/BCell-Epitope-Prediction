@@ -1,6 +1,6 @@
 # STATUS: standalone vaccine epitope discovery pipeline
 
-A clean state document (not a session diary): it reflects the FINAL verified
+A current-state document (not a change log): it reflects the FINAL verified
 state, not the history of back and forth to get there. When
 updating, edit the corresponding section instead of adding a new one
 marked "resolved later".
@@ -44,7 +44,7 @@ time.
 | TMbed (TM/signal/intracellular annotation) | venv at `scipion-chem-tmbed/.venv-tmbed` (REUSED from the Scipion plugin, see Table B), ProtT5-XL-U50 weights at `scipion-chem-tmbed/tmbed_src/tmbed/models/t5` (REUSED by StackGlyEmbed, same encoder) | `tmbed_engine.py` | 3b, BEFORE BLASTp (Phase 4) -- it runs on the COMPLETE sequence of each accession, not per candidate peptide | Output format `--out-format 1`: 'B'/'H'/'S'/'i' (TM strand/helix, signal, intracellular) are collapsed into annotated regions; only 'o' (extracellular, non-membrane) is left unannotated. 'i' is annotated just like TM/signal (it used to be ignored) -- an accession without TM and without a signal peptide but 100% cytoplasmic (e.g. PSMD7) ends up covered end to end by a single `intracellular` region, so all of its candidates are annotated and none is removed: the overlap is reported, never used to exclude. Parsing reimplemented in pure form (without importing the Scipion plugin, which depends on `pwchem`, not installed in the main venv) -- verified byte-for-byte against VDAC1_P21796 (18 `TM_beta_strand` regions, the same coordinates as the plugin's test). Cache by hash of the complete sequences (not of `union_df`): a change of a Phase 3 threshold does not invalidate the TMbed cache. |
 | NetMHCpan-4.2 (MHC-I) | `B-Cell-Epitope-Prediction/netMHCpan-4.2/` | `netmhcpan_engine.py` | 5b, parallel to Phase 5 (MHC-II), NOT merged (different antigen presentation pathways) | **Panel of 23 alleles (12 HLA-A/B + 11 HLA-C, see below).** Buffer overflow of the binary in exact peptide mode for inputs >55aa (silent exit code 0, the limit does not change with the panel size) -- automatically routed to protein mode to avoid it. No `Inverted` column (unlike NetMHCIIpan, verified, not assumed). |
 | AlgPred 2.0 (allergenicity) | venv at `scipion-chem-algpred/.venv-algpred` | `algpred_engine.py` | 4b (per peptide) and reused in 8 (complete construct) | Real bug of the upstream script: it fails with `ValueError` if the batch has exactly 1 sequence (an sklearn reshape bug). Workaround: the sequence is duplicated and the extra row discarded. In Phase 8 this is the NORMAL path (always 1 sequence per run), not an edge case. |
-| NetCleave (MHC-I cleavage) | venv at `scipion-chem-netcleave/.venv-netcleave`, bundled pre-trained model | `netcleave_engine.py` | Annotation inside the Phase 5b report | It checks whether there is an EXACT proteasomal cleavage at the residue immediately after the candidate accepted by NetMHCpan (not just "there is some cleavage in the region"). A complementary signal, not a filter. The output .xlsx is named `<stem>_<primer-token-del-header-fasta>_NetCleave.xlsx`; the wrapper uses glob, not the exact name. |
+| NetCleave (MHC-I cleavage) | venv at `scipion-chem-netcleave/.venv-netcleave`, bundled pre-trained model | `netcleave_engine.py` | Annotation inside the Phase 5b report | It checks whether there is an EXACT proteasomal cleavage at the residue immediately after the candidate accepted by NetMHCpan (not just "there is some cleavage in the region"). A complementary signal, not a filter. The output .xlsx is named `<stem>_<first-token-of-the-fasta-header>_NetCleave.xlsx`; the wrapper uses glob, not the exact name. |
 | StackGlyEmbed (N-glycosylation) | Repo cloned at `StackGlyEmbed/` (venv `.venv-stackglyembed`), `protein_bert` installed with `--no-deps`, ProteinBERT/ESM-2 650M/ProtT5 cached locally | `stackglyembed_engine.py` (its own sequon scanner) + `src/engines/stackglyembed_predict_local.py` (extraction+prediction, replaces the original scripts that called the network) | 4c (per peptide) | `StackGlyEmbed/` is a nested git repo (its own `.git`): git does NOT allow un-ignoring a file inside a nested repo with any `.gitignore` pattern -- that is why `stackglyembed_predict_local.py` lives in `src/engines/` (a normal versioned tree), not inside the clone. ESM-2 via `transformers.EsmModel` (really offline) instead of the original script's `torch.hub.load(...)` (which always accesses the network). ProtT5 REUSES the TMbed weights (`Rostlab/prot_t5_xl_half_uniref50-enc`, same encoder). |
 | LANL Immunology DB + CATNAP (bnAb cross-ref) | Local CSVs in `reference_db/` | `lanl_catnap_engine.py` (pure pandas, no subprocess) | 6, informative (only relevant for HIV Env) | Replaces bNAber (domain no longer available). Substring cross-reference (longest-common-substring) against the 771 linear epitopes of `ab_all.csv` with a reportable epitope (out of 3799 total records; the rest are conformational, out of scope). Configurable threshold `LANL_CATNAP_MIN_OVERLAP` (6 aa default). Validated with real bnAbs (10E8, 2F5, Z13e1, m66) with real IC50 cross-referenced from CATNAP. |
 | IEDB (regions with documented protection/neutralization) | Local CSV in `reference_db/iedb/` | `iedb_engine.py` (pure pandas, no subprocess) | 6c, informative, ALWAYS runs, B-cell only | Generalization of Phase 6 to any pathogen. Same substring cross-reference mechanism (`_longest_common_substring_len` REUSED from `lanl_catnap_engine.py`, without duplicating it), without an organism filter (the match already filters implicitly). `reference_db/iedb/bcell_protective_epitopes.csv`: an ALREADY FILTERED subset (3429 rows / 561 organisms) of the IEDB B-cell bulk export (1,688,617 rows / 3.24 GB raw, NEVER distributed -- filtered once only as a SETUP step, see README.md Section 17). Filter: `Object Type == 'Linear peptide'` + `Response measured` in {neutralization, protection from *} + `Qualitative Measure` starts with 'Positive'. Does NOT apply to HTL/CTL (the export is of B-cell/antibody assays, a different mechanism from MHC presentation). |
@@ -60,7 +60,7 @@ MULTI-EPITOPE CONSTRUCT, not per individual peptide (that is already covered by
 Phase 4b/4c, insufficient on its own for this check).
 
 **Phase 6b, conservation (OPTIONAL, `conservation_engine.py`):** it only runs
-if `--panel-conservacion <fasta>` is passed; if not, it is skipped completely (neither
+if `--conservation-panel <fasta>` is passed; if not, it is skipped completely (neither
 `blastp` nor `makeblastdb` is invoked). It measures breadth (DISTINCT sequences
 of the panel matched at ≥90% identity, not just the best hit) against a panel
 of other strains/variants of the same pathogen, indexed once and cached
@@ -73,13 +73,13 @@ Purely informative (it annotates `conservation_pct`, it does not discard or rank
 
 - It selects the **top-3 candidates per class** (`Settings.CONSTRUCT_TOP_N_PER_CLASS`,
   configurable by environment variable, not exposed as a CLI flag):
-  - **B-cell**: from `safe_df` (Phase 4 'Segura'), excluding `Allergen` (Phase 4b);
-    ranked by the best available `{motor}_score`. It NO longer excludes by
+  - **B-cell**: from `safe_df` (Phase 4 'Safe'), excluding `Allergen` (Phase 4b);
+    ranked by the best available `{engine}_score`. It NO longer excludes by
     N-glycosylation (Phase 4c) -- antibodies against glycosylated
     regions have been described, so each candidate is only
     annotated with `glycosylated=True/False` (visible in the traceability
     metadata), without discarding it.
-  - **HTL/CTL**: from the `'Candidato Valido'` entries of Phase 5/5b, collapsed by
+  - **HTL/CTL**: from the `'Valid Candidate'` entries of Phase 5/5b, collapsed by
     `core_9aa` (the same logic as the window deduplication of
     NetMHCIIpan/NetMHCpan) keeping the best row; CTL additionally
     prioritizes `netcleave_c_term_match == True` over promiscuity/%Rank.
@@ -108,7 +108,7 @@ Purely informative (it annotates `conservation_pct`, it does not discard or rank
   block expects a peptide of THAT class, not a hybrid-. The INTRA-class
   merge is already resolved by Phase 3 (union of overlapping regions of the
   same engine type, before the classes are separated).
-- 100% traceable metadata (`<input_stem>_constructo_metadata.csv`): one row
+- 100% traceable metadata (`<input_stem>_construct_metadata.csv`): one row
   per segment (epitope or linker), with its position in the construct, source accession/
   position, and the score that drove the selection. Invariant
   verified in tests and in real runs:
@@ -130,9 +130,9 @@ synthetic ones):
 | 1 (sanitation) | 1 record, 861 aa, OK |
 | 2 (BepiPred+EpiDope) | both run |
 | 3 (union) | 10 regions (9 Ed, 1 Bp+Ed) |
-| 4 (BLASTp) | 10/10 'Segura' |
+| 4 (BLASTp) | 10/10 'Safe' |
 | 4b (AlgPred2) | 5 Allergen / 5 Non-Allergen |
-| 4c (StackGlyEmbed) | 10 sequons evaluated, 6/10 'Glicosilado' |
+| 4c (StackGlyEmbed) | 10 sequons evaluated, 6/10 'Glycosylated' |
 | 5 (NetMHCIIpan, MHC-II) | 20/108 promiscuous candidates |
 | 5b (NetMHCpan, MHC-I) + NetCleave | 7/452 promiscuous candidates, 7/7 with confirmed C-terminal cleavage |
 | 6 (bnAb cross-ref) | 8/10 peptides match, 3 with a confirmed neutralizer (2F5/Z13e1/m66, gp41 MPER -- biologically correct) |
@@ -145,12 +145,12 @@ above, the complete pipeline was run end to end, with the 14 real
 external tools invoked by subprocess, without mocks, over
 the 17 PDB structures of the structural validation panel cited in the
 paper (`run_validation_panel.sh`, output in
-`outputs/validation_panel/<antigeno>/`, one directory + one log per
+`outputs/validation_panel/<antigen>/`, one directory + one log per
 structure). Each run is backed by verifiable evidence: the
-real execution log (`outputs/validation_panel/<antigeno>.log`), the raw
+real execution log (`outputs/validation_panel/<antigen>.log`), the raw
 CSVs of each phase with their content hash (`*.csv.inputhash`, confirming
 that the result corresponds exactly to that input) and the final result
-(`*_candidatos_finales.csv`, `*_constructo_metadata.csv`). The
+(`*_final_candidates.csv`, `*_construct_metadata.csv`). The
 content-hash auto-cache mechanism (see "Checkpointing" below) means that
 a re-execution over the same input reuses the already verified
 result instead of recomputing it. A "CACHE LOCAL" log entry is
@@ -187,7 +187,7 @@ real candidates: of 15 in `union_epitopes.csv`, 3 are marked in
 signal peptide 1-34; 251-325 and 924-941 with TM helices), confirming that Phase
 3b discriminates actively rather than detecting without effect. All 15 rows
 continue to Phase 4, the 3 of them carrying `tmbed_masked=True`. In all 3 cases the rest
-of the phases (4b-8) completes without errors through to `PIPELINE COMPLETADO`.
+of the phases (4b-8) completes without errors through to `PIPELINE COMPLETE`.
 
 **Complete topology (intra/extracellular).** The
 previous validation of this paragraph was done with the original logic, which only
@@ -213,8 +213,8 @@ candidate rows of `union_epitopes.csv` (`tmbed_masked=True`, none removed, all
 `signal_peptide` 1-18, and of 19 candidate rows only the one that
 already overlapped with the signal peptide is marked (pre-existing behaviour, not new),
 the remaining 18 passing unmarked, without undue annotation. 2 new dedicated
-tests (`test_psmd7_intracelular_sin_tm_ni_senal_queda_marcada_pero_no_excluida`,
-`test_thbs2_secretada_pasa_sin_marcar`) in
+tests (`test_intracellular_psmd7_with_no_tm_or_signal_is_flagged_but_not_excluded`,
+`test_secreted_thbs2_passes_unflagged`) in
 `tests/test_tmbed_engine.py`, and the complete suite passes.
 
 **Test suite** (`pytest tests/`): it includes dedicated coverage of
@@ -226,7 +226,7 @@ of Phase 3b with candidates that DO reach Phase 4b):
 `algpred_engine.py`/`toxinpred_engine.py`/`iapred_engine.py` (Phase 4b and 8)
 forced the subprocess `cwd=` to the folder of the installed external script
 (necessary so that that script finds its own relative resources),
-but passed it as an output argument `output_dir / archivo` WITHOUT
+but passed it as an output argument `output_dir / file` WITHOUT
 resolving to absolute. With the default relative `output_dir`
 (`Settings.FASTA_OUTPUT_DIR = 'outputs'`), the child process
 interpreted that relative path against ITS OWN cwd (not that of
@@ -234,8 +234,8 @@ interpreted that relative path against ITS OWN cwd (not that of
 non-existent directory: 'outputs'`. It never fired before because (a)
 the unit tests of these 3 engines always pass `tmp_path` (already
 absolute) as `output_dir`, and (b) no previous real run with
-non-empty 'Segura' candidates had reached Phase 4b since the
-mocking mechanism has existed. It only fired with GP120 (10/10 'Segura'), the
+non-empty 'Safe' candidates had reached Phase 4b since the
+mocking mechanism has existed. It only fired with GP120 (10/10 'Safe'), the
 FIRST real run with data that genuinely reaches Phase 4b/AlgPred2 since
 Phase 3b was added. Fix: resolve the output path to absolute
 (`.resolve()`) BEFORE building the subprocess command, in all 3
@@ -332,8 +332,8 @@ functional on the happy path):
   correctly with a single block (38 aa), without empty blocks dangling or
   orphan linkers. Phase 8 ran without failing over that short construct.
 - **Completely empty construct** (via `--identity-threshold 1`, forcing
-  0 'Segura' candidates): Phase 7/8 handle it cleanly, `PIPELINE
-  COMPLETADO` without error.
+  0 'Safe' candidates): Phase 7/8 handle it cleanly, `PIPELINE
+  COMPLETE` without error.
 - **Multi-record FASTA** (`MonkeyPoxSequences.fasta`, 6 proteins):
   a 314 aa construct assembled correctly combining candidates from 3
   distinct accessions (`WEN68160.1`, `AGR38652.1`, `AGR38316.1`),
@@ -352,11 +352,11 @@ a number). `iapred_engine.py` did not handle it: `print_iapred_report`
 formats the score with `:.4f`, which fails with `TypeError` over a string.
 This is a REAL scenario, not hypothetical: a construct with a single short
 B-cell candidate (Phase 3 allows regions from 9 aa) falls below that
-threshold, confirmed by reproducing it with `fase_8_chequeo_constructo`
+threshold, confirmed by reproducing it with `phase_8_construct_check`
 directly over a real 15 aa construct. Fixed: the score is
 coerced to an explicit `NaN` (`pd.to_numeric(errors='coerce')`, never a
 string mixed into the column) with an informative category
-(`'No evaluado (secuencia < 20 aa)'`), and the table formatter tolerates
+(`'Not evaluated (sequence < 20 aa)'`), and the table formatter tolerates
 `NaN`. 3 regression tests added (`test_iapred_engine.py`).
 
 Complete suite passing, without regressions (it includes `test_iedb_engine.py`

@@ -41,29 +41,29 @@ from src.engines.epitope_mapping import extract_epitope_regions
 from src.engines.epitope_mapping import print_epitope_table as _print_epitope_table
 from src.utils.exceptions import EpidopeExecutionError
 from src.utils.logger_config import setup_logger
+from src.utils.resource_limits import memory_limit_preexec_fn
 
 logger = setup_logger(__name__)
 
-# Nombres de columna propios de este motor (deliberadamente distintos de los
-# de BepiPred: los scores de ambos motores NO son comparables en escala, ver
+# Column names specific to this engine (deliberately different from
+# BepiPred's: the two engines' scores are NOT comparable in scale, see
 # Settings.EPIDOPE_THRESHOLD).
 ACCESSION_COLUMN = "Accession"
 RESIDUE_COLUMN = "Residue"
 SCORE_COLUMN = "EpiDope score"
 
-# Columnas confirmadas empiricamente en <outdir>/epidope/<accession>.csv
-# (ver epidope/epidope2.py::output_results, linea `outfile6.write('position\\taminoacid\\tscore\\n')`).
+# Columns confirmed empirically in <outdir>/epidope/<accession>.csv
+# (see epidope/epidope2.py::output_results, line `outfile6.write('position\\taminoacid\\tscore\\n')`).
 _RAW_COLUMNS = ("position", "aminoacid", "score")
 
 
 class EpidopeEngine(BaseEngine[str, pd.DataFrame]):
-    """Ejecuta EpiDope LOCALMENTE (subprocess via conda run) para cada FASTA de entrada.
+    """Run EpiDope LOCALLY (subprocess through conda run) for each input FASTA.
 
-    Uso exclusivo de inferencia cruda: no aplica threshold de mapeo de
-    regiones aqui (EpiDope si aplica su propio ``-t`` internamente para sus
-    ficheros de resumen, que este motor ignora) mas alla de lo estrictamente
-    necesario para satisfacer el CLI. Ver :func:`extract_epitopes` para el
-    filtrado local de Fase 3.
+    For raw inference only: it applies no region-mapping threshold here
+    (EpiDope does apply its own ``-t`` internally for its summary files, which
+    this engine ignores) beyond what the CLI strictly requires. See
+    :func:`extract_epitopes` for Phase 3's local filtering.
     """
 
     def __init__(
@@ -77,12 +77,12 @@ class EpidopeEngine(BaseEngine[str, pd.DataFrame]):
         self._epidope_bin = epidope_bin
 
     def _resolved_bin_path(self) -> Optional[Path]:
-        """Ruta resuelta al ejecutable ``epidope``, solo cuando es verificable de antemano.
+        """The resolved path to the ``epidope`` executable, only when it is verifiable in advance.
 
-        Si se usa ``-n <env>`` (entorno por nombre, no por prefijo de ruta),
-        no hay una ruta local que comprobar antes de invocar ``conda run``:
-        en ese caso devuelve ``None`` y la validacion se delega al propio
-        subproceso.
+        If ``-n <env>`` is used (an environment by name rather than by path
+        prefix), there is no local path to check before invoking ``conda
+        run``: in that case it returns ``None`` and validation is delegated to
+        the subprocess itself.
         """
         if self._epidope_bin:
             return Path(self._epidope_bin)
@@ -91,48 +91,49 @@ class EpidopeEngine(BaseEngine[str, pd.DataFrame]):
         return self._conda_prefix / "bin" / "epidope"
 
     def _validate_installation(self) -> None:
-        """Comprueba que el entorno local de EpiDope este instalado y accesible.
+        """Check that EpiDope's local environment is installed and reachable.
 
         Raises:
-            EpidopeExecutionError: Con instrucciones de instalacion completas
-                (EpiDope no requiere licencia academica, a diferencia de
-                BepiPred/NetMHCIIpan) si no se encuentra el ejecutable.
+            EpidopeExecutionError: With complete installation instructions
+                (EpiDope requires no academic licence, unlike
+                BepiPred/NetMHCIIpan) if the executable is not found.
         """
         bin_path = self._resolved_bin_path()
         if bin_path is not None and not bin_path.is_file():
             raise EpidopeExecutionError(
-                f"No se encontro la instalacion local de EpiDope en '{bin_path}'. "
-                "A diferencia de BepiPred-3.0 y NetMHCIIpan-4.3, EpiDope es codigo "
-                f"abierto (licencia MIT, {Settings.EPIDOPE_DOWNLOAD_URL}) y no requiere "
-                "solicitud academica: instalalo en un entorno conda dedicado con el "
-                "'epidope.yml' oficial del repo (NO instales los paquetes a mano: la "
-                "resolucion de ese stack es fragil y version por version puede resultar "
-                "en un entorno inconsistente):\n"
+                f"The local EpiDope installation was not found at '{bin_path}'. "
+                "Unlike BepiPred-3.0 and NetMHCIIpan-4.3, EpiDope is open "
+                f"source (MIT licence, {Settings.EPIDOPE_DOWNLOAD_URL}) and needs no "
+                "academic request: install it in a dedicated conda environment with the "
+                "repo's official 'epidope.yml' (do NOT install the packages by hand: "
+                "resolving that stack is fragile and, version by version, can end in "
+                "an inconsistent environment):\n"
                 f"  git clone {Settings.EPIDOPE_DOWNLOAD_URL}.git /tmp/EpiDope\n"
                 f"  conda env create -f /tmp/EpiDope/epidope.yml -p {self._conda_prefix}\n"
-                "Ver README.md - Seccion de Instalacion. Si ya lo instalaste en otra "
-                "ubicacion, apunta EPIDOPE_CONDA_PREFIX (por prefijo de ruta), "
-                "EPIDOPE_CONDA_ENV (por nombre de entorno) o EPIDOPE_BIN (ejecutable "
-                "directo) a esa instalacion."
+                "See README.md - Installation section. If it is already installed somewhere "
+                "else, point EPIDOPE_CONDA_PREFIX (by path prefix), "
+                "EPIDOPE_CONDA_ENV (by environment name) or EPIDOPE_BIN (the executable "
+                "itself) at that installation."
             )
 
     def _build_command(self, extra_args: List[str]) -> List[str]:
-        """Resuelve el comando a ejecutar, evitando ``conda run`` siempre que sea posible.
+        """Resolve the command to run, avoiding ``conda run`` wherever possible.
 
-        ``conda run --no-capture-output`` demostro ser poco fiable con
-        stdout/stderr capturados por pipe (``subprocess.run(capture_output=True)``,
-        nuestro caso): EpiDope generaba correctamente todos sus artefactos de
-        salida pero ``conda run`` reportaba, de forma intermitente, un exit
-        code distinto de cero (fallo espurio, aparentemente una carrera entre
-        el wrapper asincrono de ``conda run`` y los procesos hijos que EpiDope
-        lanza via ``multiprocessing`` en su fase de graficado). El ejecutable
-        ``epidope`` que instala conda en ``<prefix>/bin/epidope`` es un shim
-        autocontenido (shebang apuntando al python del propio entorno): se
-        puede invocar directamente sin pasar por ``conda run`` en absoluto,
-        que es lo que hacemos por defecto cuando se resuelve por prefijo de
-        ruta. Solo se recurre a ``conda run -n <env>`` cuando se configura un
-        entorno por NOMBRE (``EPIDOPE_CONDA_ENV``), caso en el que no hay una
-        ruta de archivo resoluble de antemano.
+        ``conda run --no-capture-output`` proved unreliable with stdout and
+        stderr captured through a pipe
+        (``subprocess.run(capture_output=True)``, our case): EpiDope generated
+        all its output artefacts correctly, yet ``conda run`` reported,
+        intermittently, a non-zero exit code (a spurious failure, apparently a
+        race between ``conda run``'s asynchronous wrapper and the child
+        processes EpiDope launches through ``multiprocessing`` in its plotting
+        phase). The ``epidope`` executable conda installs at
+        ``<prefix>/bin/epidope`` is a self-contained shim (with a shebang
+        pointing at the environment's own python): it can be invoked directly
+        without going through ``conda run`` at all, which is what we do by
+        default when it resolves by path prefix. ``conda run -n <env>`` is
+        used only when an environment is configured by NAME
+        (``EPIDOPE_CONDA_ENV``), where no file path can be resolved in
+        advance.
         """
         if self._epidope_bin:
             return [self._epidope_bin] + extra_args
@@ -141,23 +142,24 @@ class EpidopeEngine(BaseEngine[str, pd.DataFrame]):
         return [str(self._conda_prefix.resolve() / "bin" / "epidope")] + extra_args
 
     def run(self, items: Sequence[str], output_dir: Optional[Path] = None) -> List[pd.DataFrame]:
-        """Corre EpiDope localmente sobre cada ruta FASTA de ``items``.
+        """Run EpiDope locally over each FASTA path in ``items``.
 
         Args:
-            items: Rutas locales a archivos FASTA a procesar.
-            output_dir: Carpeta donde guardar los artefactos crudos generados
-                por EpiDope para cada FASTA de ``items`` (subcarpeta por
-                ``stem``). Si es ``None``, usa ``Settings.EPIDOPE_OUTPUT_DIR``.
+            items: Local paths to the FASTA files to process.
+            output_dir: Directory in which to save the raw artefacts EpiDope
+                generates for each FASTA of ``items`` (one subdirectory per
+                ``stem``). If ``None``, it uses ``Settings.EPIDOPE_OUTPUT_DIR``.
 
         Returns:
-            Lista de DataFrames con los scores crudos por residuo (una fila
-            por residuo, columnas ``Accession`` / ``Residue`` / ``EpiDope
-            score``), en el mismo orden que ``items``, sin ningun filtrado.
+            A list of DataFrames holding the raw per-residue scores (one row
+            per residue, with the columns ``Accession`` / ``Residue`` /
+            ``EpiDope score``), in the same order as ``items``, without any
+            filtering.
 
         Raises:
-            EpidopeExecutionError: Si la instalacion local no existe, el
-                subproceso falla, excede el timeout, o la salida no tiene el
-                formato esperado.
+            EpidopeExecutionError: If the local installation does not exist,
+                the subprocess fails, it exceeds the timeout, or the output is
+                not in the expected format.
         """
         self._validate_installation()
 
@@ -172,7 +174,7 @@ class EpidopeEngine(BaseEngine[str, pd.DataFrame]):
     def _run_single(self, fasta_path: str, result_dir: Optional[Path] = None) -> pd.DataFrame:
         fasta = Path(fasta_path)
         if not fasta.is_file():
-            raise FileNotFoundError(f"No se encontro el FASTA de entrada: {fasta}")
+            raise FileNotFoundError(f"The input FASTA was not found: {fasta}")
 
         result_dir = result_dir or (Settings.EPIDOPE_OUTPUT_DIR / fasta.stem)
         result_dir.mkdir(parents=True, exist_ok=True)
@@ -181,7 +183,7 @@ class EpidopeEngine(BaseEngine[str, pd.DataFrame]):
             ["-i", str(fasta.resolve()), "-o", str(result_dir.resolve()), "-t", str(Settings.EPIDOPE_THRESHOLD)]
         )
 
-        logger.info("Ejecutando EpiDope local para '%s': %s", fasta.name, " ".join(cmd))
+        logger.info("Running EpiDope locally for '%s': %s", fasta.name, " ".join(cmd))
         try:
             subprocess.run(
                 cmd,
@@ -189,31 +191,32 @@ class EpidopeEngine(BaseEngine[str, pd.DataFrame]):
                 capture_output=True,
                 text=True,
                 timeout=Settings.EPIDOPE_TIMEOUT_SECONDS,
+                preexec_fn=memory_limit_preexec_fn(Settings.EPIDOPE_MAX_MEMORY_MB),
             )
         except subprocess.CalledProcessError as exc:
             raise EpidopeExecutionError(
-                f"EpiDope termino con exit code {exc.returncode} para '{fasta.name}'. "
-                f"stderr: {(exc.stderr or '<vacio>')[:2000]}"
+                f"EpiDope finished with exit code {exc.returncode} for '{fasta.name}'. "
+                f"stderr: {(exc.stderr or '<empty>')[:2000]}"
             ) from exc
         except subprocess.TimeoutExpired as exc:
             raise EpidopeExecutionError(
-                f"EpiDope excedio el tiempo limite de {Settings.EPIDOPE_TIMEOUT_SECONDS}s "
-                f"para '{fasta.name}'. Aumenta EPIDOPE_TIMEOUT_SECONDS si la secuencia es muy "
-                "larga o el hardware es lento (CPU vs GPU)."
+                f"EpiDope exceeded the {Settings.EPIDOPE_TIMEOUT_SECONDS}s time limit "
+                f"for '{fasta.name}'. Raise EPIDOPE_TIMEOUT_SECONDS if the sequence is very "
+                "long or the hardware is slow (CPU vs GPU)."
             ) from exc
 
         return self._load_raw_scores(result_dir)
 
     @staticmethod
     def _load_raw_scores(result_dir: Path) -> pd.DataFrame:
-        """Concatena los CSV por-accession que escribe EpiDope en ``<result_dir>/epidope/``."""
+        """Concatenate the per-accession CSVs EpiDope writes in ``<result_dir>/epidope/``."""
         per_gene_dir = result_dir / "epidope"
         csv_files = sorted(per_gene_dir.glob("*.csv"))
         if not csv_files:
             found = sorted(p.name for p in result_dir.rglob("*") if p.is_file())
             raise EpidopeExecutionError(
-                f"No se encontro ningun CSV de scores por-accession en '{per_gene_dir}'. "
-                f"Archivos generados por EpiDope: {found or '<ninguno>'}."
+                f"No per-accession score CSV was found at '{per_gene_dir}'. "
+                f"Files produced by EpiDope: {found or '<none>'}."
             )
 
         frames = []
@@ -222,8 +225,8 @@ class EpidopeEngine(BaseEngine[str, pd.DataFrame]):
             missing = set(_RAW_COLUMNS) - set(df.columns)
             if missing:
                 raise EpidopeExecutionError(
-                    f"El CSV de salida '{csv_path}' no contiene las columnas confirmadas "
-                    f"{sorted(missing)}. Columnas encontradas: {list(df.columns)}."
+                    f"The output CSV '{csv_path}' does not hold the confirmed columns "
+                    f"{sorted(missing)}. Columns found: {list(df.columns)}."
                 )
             df = df.sort_values("position").reset_index(drop=True)
             df.insert(0, ACCESSION_COLUMN, csv_path.stem)
@@ -241,25 +244,24 @@ def extract_epitopes(
     window_size: int = Settings.EPIDOPE_WINDOW_SIZE,
     max_gap_residues: int = Settings.EPIDOPE_MAX_GAP_RESIDUES,
 ) -> pd.DataFrame:
-    """Fase 3 (EpiDope): mapea regiones de epitopo con la misma ventana deslizante que BepiPred.
+    """Phase 3 (EpiDope): map epitope regions with the same sliding window as BepiPred.
 
-    Logica identica a ``bepipred_engine.extract_epitopes`` (ver
-    ``src.engines.epitope_mapping.extract_epitope_regions`` para el
-    algoritmo compartido), aplicada sobre los scores crudos de EpiDope. El
-    umbral por defecto (``Settings.EPIDOPE_THRESHOLD`` = 0.818) es el propio
-    de EpiDope y NO es comparable en escala al de BepiPred (0.1512): cada
-    motor conserva su propio umbral y sus propios parametros de ventana.
+    Logic identical to ``bepipred_engine.extract_epitopes`` (see
+    ``src.engines.epitope_mapping.extract_epitope_regions`` for the shared
+    algorithm), applied to EpiDope's raw scores. The default threshold
+    (``Settings.EPIDOPE_THRESHOLD`` = 0.818) is EpiDope's own and is NOT
+    comparable in scale to BepiPred's (0.1512): each engine keeps its own
+    threshold and its own window parameters.
 
     Returns:
-        DataFrame con una fila por region de epitopo: ``accession``,
-        ``start``, ``end``, ``length``, ``mean_score``, ``max_score`` y
-        ``sequence``.
+        A DataFrame with one row per epitope region: ``accession``, ``start``,
+        ``end``, ``length``, ``mean_score``, ``max_score`` and ``sequence``.
     """
     missing = {ACCESSION_COLUMN, SCORE_COLUMN} - set(raw_scores_df.columns)
     if missing:
         raise EpidopeExecutionError(
-            f"El DataFrame de entrada no contiene las columnas requeridas {sorted(missing)}. "
-            f"Columnas encontradas: {list(raw_scores_df.columns)}."
+            f"The input DataFrame does not hold the required columns {sorted(missing)}. "
+            f"Columns found: {list(raw_scores_df.columns)}."
         )
 
     return extract_epitope_regions(
@@ -275,8 +277,8 @@ def extract_epitopes(
 
 
 def print_epitope_table(epitopes_df: pd.DataFrame) -> None:
-    """Imprime la tabla final de epitopos filtrados (EpiDope) en consola."""
+    """Print the final table of filtered epitopes (EpiDope) to the console."""
     _print_epitope_table(
         epitopes_df,
-        empty_message="No se encontraron epitopos (EpiDope) que superen el threshold y la longitud minima.",
+        empty_message="No epitopes (EpiDope) above the threshold and the minimum length were found.",
     )

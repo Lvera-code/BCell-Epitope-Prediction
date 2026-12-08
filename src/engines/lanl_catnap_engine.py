@@ -47,25 +47,24 @@ _OUTPUT_COLUMNS = [
 
 _AA_ONLY = re.compile(r"[A-Zx]+")
 
-# LANL deja markup HTML crudo en texto libre (ej. antibody_name
-# "m66.6 Y100c<sub>HC</sub>S-F100d<sub>HC</sub>S", notacion Kabat de cadena
-# pesada/ligera): se ve confirmado en 445 filas de ab_all.csv. Se quita solo
-# la etiqueta (<sub>/</sub>/<sup>/etc.), nunca el texto que envuelve (ahi
-# suele ir informacion real, como "HC"), para no perder informacion ni dejar
-# basura visual en consola.
+# LANL leaves raw HTML markup in free text (antibody_name
+# "m66.6 Y100c<sub>HC</sub>S-F100d<sub>HC</sub>S", heavy/light chain Kabat
+# notation, for instance): confirmed in 445 rows of ab_all.csv. Only the tag
+# is stripped (<sub>/</sub>/<sup> and so on), never the text it wraps (which
+# usually holds real information, such as "HC"), so that nothing is lost and
+# no visual rubbish is left in the console.
 _HTML_TAG = re.compile(r"<[^>]+>")
 
-# Por debajo de esto un solapamiento de subcadena es ruido estadistico
-# (aparece por azar en cualquier proteina): ver distribucion real de
-# longitudes de epitopo en ab_all.csv (min 3, mediana 12, max 47) -- para
-# epitopos YA MAS CORTOS que este umbral se exige igual el match completo
-# (no un umbral mas laxo), nunca uno mas corto que el propio epitopo de
-# referencia.
+# Below this, a substring overlap is statistical noise (it appears by chance
+# in any protein): see the real distribution of epitope lengths in ab_all.csv
+# (min 3, median 12, max 47) -- for epitopes ALREADY SHORTER than this
+# threshold, the complete match is required all the same (not a laxer
+# threshold), never one shorter than the reference epitope itself.
 _DEFAULT_MIN_OVERLAP = 6
 
 
 def _load_bnab_epitopes(lanl_ab_all_path: Path) -> pd.DataFrame:
-    """Parsea ``ab_all.csv`` y se queda solo con registros con epitopo lineal (secuencia de una sola cadena AA)."""
+    """Parse ``ab_all.csv`` and keep only records with a linear epitope (a single-chain AA sequence)."""
     with lanl_ab_all_path.open(encoding="utf-8", errors="replace", newline="") as fh:
         reader = csv.reader(fh)
         header = next(reader)
@@ -76,13 +75,13 @@ def _load_bnab_epitopes(lanl_ab_all_path: Path) -> pd.DataFrame:
                 "Neutralizing", "Antibody type", "Binding region", "Subtype"]
     missing = [c for c in required if c not in idx]
     if missing:
-        raise ValueError(f"'{lanl_ab_all_path}' no tiene las columnas esperadas: faltan {missing}.")
+        raise ValueError(f"'{lanl_ab_all_path}' does not have the expected columns: missing {missing}.")
 
     records = []
     for row in rows:
         epitope = row[idx["Epitope"]].strip()
         if not epitope or not _AA_ONLY.fullmatch(epitope):
-            continue  # epitopo conformacional, con notacion compuesta ('A + B'), o vacio -- fuera de alcance
+            continue  # a conformational epitope, with composite notation ('A + B'), or empty -- out of scope
         records.append(
             {
                 "antibody_name": row[idx["Antibody name (alias)"]].strip(),
@@ -99,12 +98,12 @@ def _load_bnab_epitopes(lanl_ab_all_path: Path) -> pd.DataFrame:
 
 
 def _load_catnap_potency(catnap_abs_path: Path) -> pd.DataFrame:
-    """Parsea ``abs_2026-07-01.txt`` (CATNAP) para anexar potencia/amplitud de neutralizacion por anticuerpo."""
+    """Parse ``abs_2026-07-01.txt`` (CATNAP) to attach neutralization potency and breadth per antibody."""
     raw = pd.read_csv(catnap_abs_path, sep="\t", dtype=str)
     required = ["Name", "Mean panel IC50", "# of viruses tested"]
     missing = [c for c in required if c not in raw.columns]
     if missing:
-        raise ValueError(f"'{catnap_abs_path}' no tiene las columnas esperadas: faltan {missing}.")
+        raise ValueError(f"'{catnap_abs_path}' does not have the expected columns: missing {missing}.")
 
     result = raw[required].copy()
     result.columns = ["antibody_name_norm", "catnap_mean_ic50", "catnap_n_viruses"]
@@ -115,7 +114,7 @@ def _load_catnap_potency(catnap_abs_path: Path) -> pd.DataFrame:
 
 
 def _longest_common_substring_len(a: str, b: str) -> int:
-    """Longitud de la subcadena comun mas larga entre ``a`` y ``b`` (DP O(len(a)*len(b)), ambos strings cortos aqui)."""
+    """Length of the longest common substring of ``a`` and ``b`` (DP, O(len(a)*len(b)); both strings are short here)."""
     if not a or not b:
         return 0
     prev = [0] * (len(b) + 1)
@@ -136,28 +135,28 @@ def query_bnab_crossref(
     catnap_abs_path: Optional[Path] = None,
     min_overlap: int = _DEFAULT_MIN_OVERLAP,
 ) -> pd.DataFrame:
-    """Cruza ``sequences`` contra epitopos lineales de bnAb conocidos (LANL Immunology DB).
+    """Cross-reference ``sequences`` against known bnAb linear epitopes (LANL Immunology DB).
 
     Args:
-        sequences: Peptidos/secuencias candidatos a evaluar. Vacio -> DataFrame vacio.
-        lanl_ab_all_path: Ruta a ``reference_db/lanl_immunology/ab_all.csv``.
-        catnap_abs_path: Ruta a ``reference_db/catnap/abs_YYYY-MM-DD.txt`` (opcional). Si se
-            omite, ``catnap_mean_ic50``/``catnap_n_viruses`` quedan en NA para todos los matches.
-        min_overlap: Longitud minima de solapamiento de subcadena para reportar un match. Para
-            epitopos de referencia MAS CORTOS que este umbral, se exige el match completo del
-            epitopo entero (nunca un umbral mas laxo que el propio epitopo).
+        sequences: Candidate peptides/sequences to evaluate. Empty -> empty DataFrame.
+        lanl_ab_all_path: Path to ``reference_db/lanl_immunology/ab_all.csv``.
+        catnap_abs_path: Path to ``reference_db/catnap/abs_YYYY-MM-DD.txt`` (optional). If
+            omitted, ``catnap_mean_ic50``/``catnap_n_viruses`` stay NA for every match.
+        min_overlap: Minimum substring overlap length for a match to be reported. For
+            reference epitopes SHORTER than this threshold, a complete match of the whole
+            epitope is required (never a threshold laxer than the epitope itself).
 
     Returns:
-        DataFrame con una fila por (candidato, epitopo de referencia) que solapa lo suficiente
-        (ver ``min_overlap``), columnas ``_OUTPUT_COLUMNS``. Vacio si no hay ningun match o
-        ``sequences`` esta vacio.
+        A DataFrame with one row per (candidate, reference epitope) pair that overlaps
+        enough (see ``min_overlap``), holding the columns ``_OUTPUT_COLUMNS``. Empty if
+        there is no match at all or ``sequences`` is empty.
     """
     if not sequences:
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
 
     bnab_df = _load_bnab_epitopes(lanl_ab_all_path)
     if bnab_df.empty:
-        logger.warning("'%s' no aporto ningun epitopo lineal utilizable.", lanl_ab_all_path)
+        logger.warning("'%s' contributed no usable linear epitope.", lanl_ab_all_path)
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
 
     potency_df = _load_catnap_potency(catnap_abs_path) if catnap_abs_path is not None else None
@@ -197,21 +196,22 @@ def query_bnab_crossref(
 
 _MAX_CONSOLE_ROWS = 30
 
-# Mismo amarillo/negrita que el nucleo MHC, el sequon y los linkers del
-# constructo -- un unico codigo de resaltado consistente en todo el pipeline.
+# The same yellow and bold as the MHC core, the sequon and the construct's
+# linkers -- a single consistent highlighting scheme across the whole pipeline.
 _MATCH_ANSI_START = "\033[1;33m"
 _MATCH_ANSI_END = "\033[0m"
 
 
 def _find_match_span(sequence: str, epitope_sequence: str, match_length: int) -> Optional[Tuple[int, int]]:
-    """Ubica dentro de ``sequence`` el primer tramo de ``match_length`` aa que tambien aparece en ``epitope_sequence``.
+    """Locate inside ``sequence`` the first stretch of ``match_length`` aa that also appears in ``epitope_sequence``.
 
-    ``query_bnab_crossref`` solo persiste la LONGITUD del match (``match_length``,
-    via ``_longest_common_substring_len``), no su posicion -- para resaltarlo
-    hay que volver a ubicarlo. Con ``match_length`` ya confirmado por esa
-    funcion, alcanza con probar cada ventana de ese largo dentro de
-    ``sequence`` y ver cual aparece tambien en ``epitope_sequence`` (no hace
-    falta repetir la programacion dinamica completa).
+    ``query_bnab_crossref`` persists only the LENGTH of the match
+    (``match_length``, through ``_longest_common_substring_len``) and not its
+    position -- to highlight it, it has to be located again. With
+    ``match_length`` already confirmed by that function, it is enough to try
+    each window of that length inside ``sequence`` and see which also appears
+    in ``epitope_sequence`` (there is no need to repeat the full dynamic
+    programming).
     """
     if match_length <= 0 or match_length > len(sequence):
         return None
@@ -225,14 +225,13 @@ _SEQ_WRAP = 40
 
 
 def _wrap_sequence(sequence: str, wrap: int) -> List[Tuple[int, str]]:
-    """Corta ``sequence`` en tramos de a lo sumo ``wrap`` caracteres: ``[(offset_absoluto, tramo), ...]``.
+    """Cut ``sequence`` into stretches of at most ``wrap`` characters: ``[(absolute_offset, stretch), ...]``.
 
-    Es el mecanismo de "cortar la Secuencia hacia abajo": en vez de que la
-    columna se estire tanto como el peptido mas largo (hasta 76+ aa en
-    corridas reales de VIH, empujando el resto de columnas fuera de la
-    pantalla a la derecha), cada fila ocupa varias LINEAS con un tramo fijo
-    de ancho, y el resto de columnas solo se imprime una vez en la primera
-    linea de esa fila.
+    This is the mechanism for "wrapping the Sequence downwards": instead of
+    the column stretching as wide as the longest peptide (up to 76+ aa in real
+    HIV runs, pushing the other columns off the right of the screen), each row
+    occupies several LINES with a fixed-width stretch, and the other columns
+    are printed only once, on that row's first line.
     """
     if not sequence:
         return [(0, "")]
@@ -240,12 +239,12 @@ def _wrap_sequence(sequence: str, wrap: int) -> List[Tuple[int, str]]:
 
 
 def _highlight_chunk(padded_cell: str, chunk_offset: int, chunk_len: int, span: Optional[Tuple[int, int]]) -> str:
-    """Inyecta amarillo en ``padded_cell`` (un tramo de Secuencia YA paddeado a ancho fijo).
+    """Inject yellow into ``padded_cell`` (a Sequence stretch ALREADY padded to a fixed width).
 
-    Igual que en ``netmhciipan_engine.print_traceback_table``: el color se
-    inyecta DESPUES de paddear el texto plano, nunca antes -- los codigos
-    ANSI cuentan para ``len()`` aunque no ocupen espacio visible, asi que
-    colorear antes de aplicar el ancho fijo desalinea la columna.
+    As in ``netmhciipan_engine.print_traceback_table``: the colour is injected
+    AFTER the plain text has been padded, never before -- ANSI codes count
+    towards ``len()`` even though they take up no visible space, so colouring
+    before applying the fixed width throws the column out of alignment.
     """
     if span is None:
         return padded_cell
@@ -257,28 +256,27 @@ def _highlight_chunk(padded_cell: str, chunk_offset: int, chunk_len: int, span: 
 
 
 def _truncate(text: str, max_len: int) -> str:
-    """Corta ``text`` a ``max_len`` caracteres (con '...' final) -- ultimo recurso de
-    seguridad para el puñado de valores que ni ``_short_name``/``_short_domain``
-    logran acortar lo suficiente (ver ``_display``), nunca el mecanismo principal."""
+    """Cut ``text`` to ``max_len`` characters (ending in '...') -- a last-resort safety
+    net for the handful of values that not even ``_short_name``/``_short_domain`` manage
+    to shorten enough (see ``_display``), never the main mechanism."""
     if len(text) <= max_len:
         return text
     return text[: max_len - 1] + "…"
 
 
 def _short_name(value: str) -> str:
-    """Se queda con la parte de ``antibody_name`` ANTES del primer ' (' (alias/variantes
-    entre parentesis, ej. ``'1F10 (VHH 1F10, H2, VHH H2)'`` -> ``'1F10'``) -- nunca corta
-    una palabra a la mitad, el nombre completo sigue en el CSV."""
+    """Keep the part of ``antibody_name`` BEFORE the first ' (' (aliases and variants in
+    parentheses, e.g. ``'1F10 (VHH 1F10, H2, VHH H2)'`` -> ``'1F10'``) -- it never cuts a
+    word in half, and the full name remains in the CSV."""
     return value.split(" (", 1)[0].strip()
 
 
 def _short_domain(value: str) -> str:
-    """Reduce ``binding_region`` al dominio (``'gp120'``/``'gp41'``) solo, salvo que la
-    sub-region sea corta y especifica (``'V2'``/``'V3'``/``'MPER'``, <=4 caracteres, sin
-    '/') -- ahi se conserva completo (``'gp120 V3'``). Para cualquier otra cosa (listas
-    con '/', 'constant regions', 'other/undefined', composiciones de varias regiones)
-    se descarta el resto y solo queda el dominio -- nunca una palabra cortada a la mitad
-    ni un '...'."""
+    """Reduce ``binding_region`` to the domain (``'gp120'``/``'gp41'``) alone, unless the
+    sub-region is short and specific (``'V2'``/``'V3'``/``'MPER'``, at most four characters,
+    without '/') -- there it is kept whole (``'gp120 V3'``). For anything else (lists with
+    '/', 'constant regions', 'other/undefined', compositions of several regions) the rest is
+    dropped and only the domain is left -- never a word cut in half, and never a '...'."""
     tokens = value.split()
     if not tokens:
         return value
@@ -288,22 +286,22 @@ def _short_domain(value: str) -> str:
 
 
 def _display(value, max_len: Optional[int] = None, shorten: Optional[Callable[[str], str]] = None) -> str:
-    """Formatea un campo de texto de LANL para consola: '-' si es NaN O cadena vacia.
+    """Format a LANL text field for the console: '-' if it is NaN OR an empty string.
 
-    ``_load_bnab_epitopes`` deja estos campos como cadena vacia (``''``) para
-    'sin dato' (nunca ``NaN``, ver su docstring) -- solo se vuelven ``NaN`` si
-    el reporte se guarda a CSV y se vuelve a leer con ``pd.read_csv`` (ahi
-    pandas si convierte campos vacios a ``NaN``). Un chequeo que solo mire
-    ``pd.notna`` deja pasar la cadena vacia tal cual (celda en blanco en vez
-    de '-'), asi que hace falta cubrir ambos casos.
+    ``_load_bnab_epitopes`` leaves these fields as an empty string (``''``)
+    for 'no data' (never ``NaN``, see its docstring) -- they only become
+    ``NaN`` if the report is saved to CSV and read back with
+    ``pd.read_csv``, where pandas does convert empty fields to ``NaN``. A
+    check that looks only at ``pd.notna`` lets the empty string through as it
+    is (a blank cell instead of '-'), so both cases have to be covered.
 
     Args:
-        shorten: Reduccion SEMANTICA opcional (``_short_name``/``_short_domain``)
-            aplicada ANTES de cualquier truncado por caracteres -- el objetivo
-            es que la version corta siga siendo una palabra/codigo completo y
-            legible, nunca 'gp41 NHR/CH…' cortado a la mitad. ``max_len`` sigue
-            actuando como ultimo recurso de seguridad despues de ``shorten``,
-            para el puñado de valores que ni asi entran.
+        shorten: An optional SEMANTIC reduction
+            (``_short_name``/``_short_domain``) applied BEFORE any truncation
+            by characters -- the aim is for the short version to remain a
+            complete, legible word or code, never a 'gp41 NHR/CH...' cut in
+            half. ``max_len`` still acts as a last-resort safety net after
+            ``shorten``, for the handful of values that do not fit even then.
     """
     if pd.isna(value) or value == "":
         return "-"
@@ -312,77 +310,78 @@ def _display(value, max_len: Optional[int] = None, shorten: Optional[Callable[[s
     return _truncate(text, max_len) if max_len else text
 
 
-def _tipo_anticuerpo(antibody_type) -> str:
-    """Simplifica ``antibody_type`` a 'mono'/'poli' para la columna compacta de consola (el CSV conserva el valor original)."""
+def _antibody_type_label(antibody_type) -> str:
+    """Simplify ``antibody_type`` to 'mono'/'poly' for the compact console column (the CSV keeps the original value)."""
     if pd.isna(antibody_type):
         return "-"
     normalized = str(antibody_type).lower()
     if "monoclonal" in normalized:
         return "mono"
     if normalized == "polyclonal":
-        return "poli"
+        return "poly"
     return "-"
 
 
 def print_bnab_crossref_report(report_df: pd.DataFrame, csv_path: Optional[Path] = None) -> None:
-    """Imprime el detalle del cruce con bnAb: analogo a ``algpred_engine.print_allergenicity_report``.
+    """Print the detail of the bnAb cross-reference: analogous to ``algpred_engine.print_allergenicity_report``.
 
-    Trunca la consola a ``_MAX_CONSOLE_ROWS`` filas: un peptido candidato
-    puede matchear contra decenas o cientos de anticuerpos de referencia
-    (444/440 matches reales en corridas de clado B/C de VIH-1), y volcar
-    todo eso a la terminal empuja el resultado de fases ANTERIORES fuera del
-    scrollback -- no alcanza con repetir la cabecera (eso ayuda a leer esta
-    tabla puntual, no evita que otras tablas mas arriba se pierdan). El CSV
-    persistido (``<input_stem>_bnab_crossref.csv``) siempre tiene el 100% de
-    los matches Y todas las columnas (incluidas ``epitope_sequence``/
-    ``epitope_name``/``hxb2_location``, que no se imprimen en consola), nunca
-    se pierde informacion, solo se deja de inundar la consola.
+    It truncates the console to ``_MAX_CONSOLE_ROWS`` rows: one candidate
+    peptide can match against tens or hundreds of reference antibodies
+    (444/440 real matches in HIV-1 clade B/C runs), and dumping all of that to
+    the terminal pushes the result of EARLIER phases out of the scrollback --
+    repeating the header is not enough (that helps in reading this particular
+    table, but does not keep other tables further up from being lost). The
+    persisted CSV (``<input_stem>_bnab_crossref.csv``) always holds 100% of
+    the matches AND every column (including
+    ``epitope_sequence``/``epitope_name``/``hxb2_location``, which are not
+    printed to the console), so no information is ever lost; the console
+    merely stops being flooded.
 
-    Las filas mostradas se priorizan (no es simplemente "las primeras N" en
-    el orden en que salieron de ``query_bnab_crossref``): primero los
-    anticuerpos neutralizantes confirmados, despues por mayor longitud de
-    solape -- son los matches mas relevantes biologicamente, los que mas
-    conviene ver si hay que truncar.
+    The rows displayed are prioritized (it is not simply "the first N" in the
+    order they came out of ``query_bnab_crossref``): confirmed neutralizing
+    antibodies first, then by greater overlap length -- these are the
+    biologically most relevant matches, the ones worth seeing if truncation is
+    needed.
 
-    ``Secuencia`` se corta hacia ABAJO en vez de estirar la tabla a lo ancho
-    (ver ``_wrap_sequence``): un peptido candidato de HIV Env puede medir
-    70+ aa, y una sola columna asi de ancha empuja el resto de columnas
-    fuera de la pantalla a la derecha -- el objetivo es poder leer la fila
-    de izquierda a derecha sin que se superpongan. El tramo que matchea el
-    epitopo bnAb se resalta en amarillo (puede caer en cualquiera de los
-    tramos de una misma fila, ver ``_highlight_chunk``). Por el mismo motivo
-    de espacio, la columna ``Epitopo`` (``epitope_sequence`` completo) no se
-    imprime en consola -- solo se usa internamente para ubicar el tramo a
-    resaltar; sigue completa en el CSV.
+    ``Sequence`` is wrapped DOWNWARDS rather than stretching the table
+    sideways (see ``_wrap_sequence``): a candidate HIV Env peptide can be 70+
+    aa long, and a single column that wide pushes the other columns off the
+    right of the screen -- the aim is to be able to read the row from left to
+    right without overlap. The stretch matching the bnAb epitope is
+    highlighted in yellow (it may fall in any of the stretches of a given
+    row, see ``_highlight_chunk``). For the same reason of space, the
+    ``Epitopo`` column (the full ``epitope_sequence``) is not printed to the
+    console -- it is used internally only to locate the stretch to highlight,
+    and remains complete in the CSV.
 
-    ``Ab``/``Dominio`` (``antibody_name``/``binding_region`` del CSV) se
-    acortan SEMANTICAMENTE, no por cantidad de caracteres -- nunca queda una
-    palabra cortada a la mitad con '...' colgando:
+    ``Ab``/``Domain`` (the CSV's ``antibody_name``/``binding_region``) are
+    shortened SEMANTICALLY rather than by character count -- a word is never
+    left cut in half with a dangling '...':
 
-    * ``Ab`` (``_short_name``): solo la parte antes del primer ' (' -- ej.
-      ``'1F10 (VHH 1F10, H2, VHH H2)'`` -> ``'1F10'`` (hay ``antibody_name``
-      reales de hasta 193 caracteres, alias compuestos entre parentesis,
-      contra una mediana real de ~5-8).
-    * ``Dominio`` (``_short_domain``): solo el dominio (``'gp120'``/
-      ``'gp41'``), salvo que la sub-region sea corta y especifica (``'V2'``/
-      ``'V3'``/``'MPER'``) -- ahi se conserva completo (``'gp120 V3'``). Para
-      cualquier otra cosa (``'gp41 cluster I/II/III'``, ``'gp120 other/
-      undefined'``, composiciones con '/') se descarta el resto.
+    * ``Ab`` (``_short_name``): only the part before the first ' ' -- e.g.
+      ``'1F10 (VHH 1F10, H2, VHH H2)'`` -> ``'1F10'`` (there are real
+      ``antibody_name`` values of up to 193 characters, compound aliases in
+      parentheses, against a real median of about 5-8).
+    * ``Domain`` (``_short_domain``): only the domain
+      (``'gp120'``/``'gp41'``), unless the sub-region is short and specific
+      (``'V2'``/``'V3'``/``'MPER'``) -- there it is kept whole (``'gp120
+      V3'``). For anything else (``'gp41 cluster I/II/III'``, ``'gp120
+      other/undefined'``, compositions with '/') the rest is dropped.
 
-    ``_AB_MAX``/``_DOMAIN_MAX``/``_SUBTYPE_MAX`` (ver ``_display``) son un
-    ultimo recurso de seguridad por caracteres, no el mecanismo principal --
-    rara vez se disparan con el acortado semantico ya aplicado. El CSV
-    siempre tiene el valor completo, nunca acortado. ``Tipo`` simplifica
-    ``antibody_type`` a 'mono'/'poli' (ver ``_tipo_anticuerpo``).
+    ``_AB_MAX``/``_DOMAIN_MAX``/``_SUBTYPE_MAX`` (see ``_display``) are a
+    last-resort safety net by characters rather than the main mechanism --
+    with the semantic shortening already applied they rarely fire. The CSV
+    always holds the complete value, never shortened. ``Type`` simplifies
+    ``antibody_type`` to 'mono'/'poly' (see ``_antibody_type_label``).
 
     Args:
-        report_df: Salida de ``query_bnab_crossref``.
-        csv_path: Ruta del CSV persistido con el reporte completo, para
-            referenciarla en el aviso de truncado. Si se omite, el aviso no
-            menciona ningun nombre de archivo especifico.
+        report_df: Output of ``query_bnab_crossref``.
+        csv_path: Path of the persisted CSV holding the complete report, so it
+            can be referenced in the truncation notice. If omitted, the notice
+            names no specific file.
     """
     if report_df.empty:
-        print("Ningun peptido coincide con un epitopo lineal de bnAb conocido (esperado si la entrada no es HIV Env).")
+        print("No peptide matches a known bnAb linear epitope (expected if the input is not HIV Env).")
         return
 
     _DOMAIN_MAX = 14
@@ -395,20 +394,20 @@ def print_bnab_crossref_report(report_df: pd.DataFrame, csv_path: Optional[Path]
     )
     subtype_width = max(9, report_df["subtype"].apply(lambda v: len(_display(v, _SUBTYPE_MAX))).max() + 2)
 
-    seq_col = Column("Secuencia", lambda r: r.sequence, _SEQ_WRAP, "<")
+    seq_col = Column("Sequence", lambda r: r.sequence, _SEQ_WRAP, "<")
     rest_columns = [
-        # prefix="  ": un tramo de Secuencia de EXACTAMENTE _SEQ_WRAP
-        # caracteres no deja ningun padding (Column.width es un minimo, ver
-        # table_format.py), asi que sin este separador explicito el ultimo
-        # caracter de la secuencia queda pegado directo al nombre del
-        # anticuerpo (ej. "...TSEIYTLIm66.6").
+        # prefix="  ": a Sequence stretch of EXACTLY _SEQ_WRAP characters
+        # leaves no padding at all (Column.width is a minimum, see
+        # table_format.py), so without this explicit separator the sequence's
+        # last character sits flush against the antibody's name (e.g.
+        # "...TSEIYTLIm66.6").
         Column("Ab", lambda r: _display(r.antibody_name, _AB_MAX, _short_name), ab_width, "<", prefix="  "),
         Column("Neutr", lambda r: _display(r.neutralizing), 8, ">"),
-        Column("Subtipo", lambda r: _display(r.subtype, _SUBTYPE_MAX), subtype_width, ">"),
-        # prefix="  ": "Subtipo" es right-aligned, sin este separador
-        # explicito queda pegada a "Dominio" (mismo caso que tmbed_engine.py).
-        Column("Dominio", lambda r: _display(r.binding_region, _DOMAIN_MAX, _short_domain), domain_width, "<", prefix="  "),
-        Column("Tipo", lambda r: _tipo_anticuerpo(r.antibody_type), 5, "<"),
+        Column("Subtype", lambda r: _display(r.subtype, _SUBTYPE_MAX), subtype_width, ">"),
+        # prefix="  ": "Subtype" is right-aligned, and without this explicit
+        # separator it sits flush against "Domain" (the same case as tmbed_engine.py).
+        Column("Domain", lambda r: _display(r.binding_region, _DOMAIN_MAX, _short_domain), domain_width, "<", prefix="  "),
+        Column("Type", lambda r: _antibody_type_label(r.antibody_type), 5, "<"),
         Column("IC50", lambda r: f"{r.catnap_mean_ic50:.3f}" if pd.notna(r.catnap_mean_ic50) else "-", 7, ">"),
         Column("Nvir", lambda r: str(int(r.catnap_n_viruses)) if pd.notna(r.catnap_n_viruses) else "-", 5, ">"),
     ]
@@ -452,10 +451,10 @@ def print_bnab_crossref_report(report_df: pd.DataFrame, csv_path: Optional[Path]
 
     if n_total > _MAX_CONSOLE_ROWS:
         remaining = n_total - _MAX_CONSOLE_ROWS
-        where = f" -- ver '{csv_path}' para el detalle completo" if csv_path is not None else ""
-        print(f"\n[+{remaining} match(es) mas, no mostrados en consola{where}]")
+        where = f" -- see '{csv_path}' for the full detail" if csv_path is not None else ""
+        print(f"\n[+{remaining} more match(es), not shown in the console{where}]")
 
     n_candidates = report_df["sequence"].nunique()
     n_neutralizing = report_df[report_df["neutralizing"] == "yes"]["sequence"].nunique()
-    print(f"\nResumen Fase 6: {n_candidates} peptido(s) coinciden con >=1 epitopo de bnAb conocido "
-          f"({n_neutralizing} de ellos con >=1 anticuerpo neutralizante confirmado).")
+    print(f"\nPhase 6 summary: {n_candidates} peptide(s) match >=1 known bnAb epitope "
+          f"({n_neutralizing} of them with >=1 confirmed neutralizing antibody).")

@@ -196,18 +196,18 @@ logger = setup_logger(__name__)
 MIN_FINAL_PEPTIDE_LENGTH = 9
 FALLBACK_WINDOW = 9
 
-# Reusa el mismo limite que Fase 7 aplica al ensamblar por clase (ver ADR del
-# modulo): no es un hiperparametro nuevo e independiente de este mecanismo.
+# Reuses the same limit Phase 7 applies when assembling per class (see the
+# module ADR): it is not a new hyperparameter independent of this mechanism.
 TARGET_CANDIDATES = Settings.CONSTRUCT_TOP_N_PER_CLASS
 
-# Ventanas adicionales de reserva mas alla de TARGET_CANDIDATES, generadas
-# SOLO cuando el completado del punto 1 del ADR se activa (regiones sobre
-# umbral < TARGET_CANDIDATES). Ver ADR para el porque de la reserva perezosa.
+# Additional reserve windows beyond TARGET_CANDIDATES, generated ONLY when the
+# top-up of point 1 of the ADR fires (regions above the threshold <
+# TARGET_CANDIDATES). See the ADR for why the reserve is lazy.
 RESERVE_EXTRA = 3
 
-# accession_col/score_col por motor, mismo patron que
-# ``src.engines.construct_assembly._RAW_SCORE_ENGINES`` (version publica de
-# ese diccionario: se reexporta desde alli para no duplicarlo).
+# accession_col/score_col per engine, the same pattern as
+# ``src.engines.construct_assembly._RAW_SCORE_ENGINES`` (the public version of
+# that dictionary: it is re-exported from there so as not to duplicate it).
 RAW_SCORE_ENGINES: Dict[str, Tuple[str, str]] = {
     "bepipred": (bepipred_engine.ACCESSION_COLUMN, bepipred_engine.SCORE_COLUMN),
     "epidope": (epidope_engine.ACCESSION_COLUMN, epidope_engine.SCORE_COLUMN),
@@ -215,9 +215,10 @@ RAW_SCORE_ENGINES: Dict[str, Tuple[str, str]] = {
     "scannet": (scannet_engine.ACCESSION_COLUMN, scannet_engine.SCORE_COLUMN),
 }
 
-# Candidatos de columna de residuo por motor (BepiPred-3.0 expone varios
-# nombres posibles segun version, ver ``bepipred_engine.RESIDUE_COLUMN_CANDIDATES``;
-# el resto expone un unico nombre fijo).
+# Residue column candidates per engine (BepiPred-3.0 exposes several possible
+# names depending on the version, see
+# ``bepipred_engine.RESIDUE_COLUMN_CANDIDATES``; the others expose a single
+# fixed name).
 _RAW_RESIDUE_COLUMNS: Dict[str, Sequence[str]] = {
     "bepipred": bepipred_engine.RESIDUE_COLUMN_CANDIDATES,
     "epidope": (epidope_engine.RESIDUE_COLUMN,),
@@ -225,7 +226,7 @@ _RAW_RESIDUE_COLUMNS: Dict[str, Sequence[str]] = {
     "scannet": (scannet_engine.RESIDUE_COLUMN,),
 }
 
-# Limites (min, max) de normalizacion por motor. Ver ADR del modulo.
+# Normalization bounds (min, max) per engine. See the module ADR.
 FUSION_BOUNDS: Dict[str, Tuple[float, float]] = {
     "bepipred": (0.006587, 0.373576),
     "epidope": (0.328649, 0.922995),
@@ -233,10 +234,10 @@ FUSION_BOUNDS: Dict[str, Tuple[float, float]] = {
     "scannet": (0.000000, 0.802000),
 }
 
-# Umbral de la SUMA de scores normalizados, calibrado por separado (desde
-# cero, no reescalado) para cada combinacion de motores soportada por el
-# pipeline (ver ADR del modulo). Claves como frozenset para no depender del
-# orden de activacion.
+# Threshold on the SUM of normalized scores, calibrated separately (from
+# scratch, not rescaled) for each combination of engines the pipeline supports
+# (see the module ADR). The keys are frozensets so as not to depend on the
+# order of activation.
 FUSION_THRESHOLDS: Dict[frozenset, float] = {
     frozenset({"bepipred", "epidope", "discotope", "scannet"}): 1.612165,
     frozenset({"bepipred", "epidope"}): 1.164683,
@@ -244,7 +245,7 @@ FUSION_THRESHOLDS: Dict[frozenset, float] = {
 }
 
 _OUTPUT_BASE_COLUMNS = [
-    "accession", "start", "end", "length", "sequence", "origen", "fused_score",
+    "accession", "start", "end", "length", "sequence", "origin", "fused_score",
     "candidate_source", "fallback",
 ]
 
@@ -257,16 +258,16 @@ def _resolve_residue_column(df: pd.DataFrame, candidates: Sequence[str]) -> Opti
 
 
 def _accession_id(accession: str) -> str:
-    """Normaliza un accession a su primer token (ver ``consensus.accession_id``)."""
+    """Normalize an accession to its first token (see ``consensus.accession_id``)."""
     return accession.split()[0] if accession else accession
 
 
 def _merge_adjacent(pred: np.ndarray) -> List[Tuple[int, int]]:
-    """Agrupa posiciones ``True`` contiguas (0-indexadas) en rangos ``(start, end)`` inclusive.
+    """Group contiguous ``True`` positions (0-indexed) into inclusive ``(start, end)`` ranges.
 
-    Pura adyacencia: sin promediar ni tolerar huecos, a diferencia de
-    ``src.engines.epitope_mapping.find_valid_windows`` (ver ADR del modulo,
-    por que no se reutiliza esa ventana aqui).
+    Pure adjacency: without averaging or tolerating gaps, unlike
+    ``src.engines.epitope_mapping.find_valid_windows`` (see the module ADR for
+    why that window is not reused here).
     """
     n = len(pred)
     regions: List[Tuple[int, int]] = []
@@ -290,14 +291,14 @@ def _windows_overlap(a: Tuple[int, int], b: Tuple[int, int]) -> bool:
 def _top_windows(
     fused: np.ndarray, window: int, k: int, exclude: Sequence[Tuple[int, int]] = ()
 ) -> List[Tuple[int, int]]:
-    """Hasta ``k`` ventanas de ``window`` residuos, sin solape entre si ni con ``exclude``.
+    """Up to ``k`` windows of ``window`` residues, overlapping neither each other nor ``exclude``.
 
-    Generaliza la antigua ``_best_fixed_window`` (equivalente a ``k=1,
-    exclude=()``): greedy por score medio descendente, sin umbral ni
-    tolerancia de huecos (ver ADR del modulo). Devuelve menos de ``k``
-    ventanas si la proteina no admite mas huecos libres sin solape (p. ej.
-    una proteina de 13-16 residuos solo admite una ventana de 9 no
-    solapante con otra ya aceptada).
+    This generalizes the former ``_best_fixed_window`` (equivalent to ``k=1,
+    exclude=()``): greedy by descending mean score, without a threshold or gap
+    tolerance (see the module ADR). It returns fewer than ``k`` windows if the
+    protein admits no more free gaps without overlap (a protein of 13-16
+    residues, for instance, admits only one window of 9 that does not overlap
+    another already accepted).
     """
     n = len(fused)
     if k <= 0 or n == 0:
@@ -329,44 +330,44 @@ def fuse_and_extract_regions(
     sequence_lookup: Dict[str, str],
     min_length: int = MIN_FINAL_PEPTIDE_LENGTH,
 ) -> pd.DataFrame:
-    """Fase 3: fusiona los scores crudos de los motores activos y extrae regiones candidatas.
+    """Phase 3: fuse the raw scores of the active engines and extract candidate regions.
 
-    Sustituye a ``src.engines.consensus.build_annotated_union_table`` (ver
-    ADR del modulo para el razonamiento completo). Mismo esquema de salida
-    base (``accession``/``start``/``end``/``length``/``sequence``) mas
-    columnas nuevas (``fused_score``, ``candidate_source``, ``fallback``) y
-    una columna ``{motor}_score`` por motor activo (media del score
-    NORMALIZADO de ese motor dentro de la region, para trazabilidad -- ya no
-    determina la seleccion, que ahora depende del score fusionado conjunto).
+    This replaces ``src.engines.consensus.build_annotated_union_table`` (see
+    the module ADR for the full reasoning). The same base output schema
+    (``accession``/``start``/``end``/``length``/``sequence``) plus new columns
+    (``fused_score``, ``candidate_source``, ``fallback``) and one
+    ``{engine}_score`` column per active engine (the mean of that engine's
+    NORMALIZED score inside the region, for traceability -- it no longer
+    determines the selection, which now depends on the joint fused score).
 
     Args:
-        raw_dfs: Diccionario ``nombre_motor -> DataFrame`` de scores crudos
-            por residuo (salida directa de Fase 2, antes de cualquier
-            ``extract_epitopes`` individual). Claves esperadas:
-            ``'bepipred'``, ``'epidope'``, ``'discotope'``, ``'scannet'``;
-            un ``DataFrame`` ``None`` o vacio para una clave se trata como
-            "ese motor no corrio para ninguna accession".
-        sequence_lookup: ``accession -> secuencia completa`` (ver
-            ``pipeline._build_full_sequence_lookup``), usado para
-            reconstruir la subsecuencia de cada region final.
-        min_length: Filtro de longitud minima aplicado a las regiones que
-            SI superan el umbral (no aplica a las regiones de completado ni
-            de reserva, que siempre miden exactamente ``FALLBACK_WINDOW``
-            residuos).
+        raw_dfs: A dictionary ``engine_name -> DataFrame`` of raw per-residue
+            scores (the direct output of Phase 2, before any individual
+            ``extract_epitopes``). The expected keys: ``'bepipred'``,
+            ``'epidope'``, ``'discotope'``, ``'scannet'``; a ``None`` or empty
+            ``DataFrame`` for a key is treated as "that engine did not run for
+            any accession".
+        sequence_lookup: ``accession -> full sequence`` (see
+            ``pipeline._build_full_sequence_lookup``), used to reconstruct each
+            final region's subsequence.
+        min_length: A minimum length filter applied to the regions that DO
+            pass the threshold (it does not apply to the top-up or reserve
+            regions, which always measure exactly ``FALLBACK_WINDOW``
+            residues).
 
     Returns:
-        DataFrame con una fila por region final. Incluye, para cada
-        accession con menos de ``TARGET_CANDIDATES`` regiones sobre umbral,
-        el completado hasta ese numero (``candidate_source='top_up'``) mas
-        hasta ``RESERVE_EXTRA`` filas de reserva (``candidate_source=
-        'reserve'``); ver ADR del modulo. Vacio si ningun motor de
-        ``raw_dfs`` tiene datos.
+        A DataFrame with one row per final region. For each accession with
+        fewer than ``TARGET_CANDIDATES`` regions above the threshold, it
+        includes the top-up to that number (``candidate_source='top_up'``)
+        plus up to ``RESERVE_EXTRA`` reserve rows
+        (``candidate_source='reserve'``); see the module ADR. Empty if no
+        engine of ``raw_dfs`` has data.
 
     Raises:
-        ValueError: Si la combinacion de motores activos en ``raw_dfs`` no
-            tiene un umbral calibrado en ``FUSION_THRESHOLDS`` (las 3 rutas
-            soportadas por el pipeline: 4 motores, o los 2 pares fijos de
-            motores de secuencia/estructura).
+        ValueError: If the combination of active engines in ``raw_dfs`` has no
+            calibrated threshold in ``FUSION_THRESHOLDS`` (the three routes the
+            pipeline supports: four engines, or either of the two fixed pairs
+            of sequence/structure engines).
     """
     active_engines = [key for key, df in raw_dfs.items() if df is not None and not df.empty]
     if not active_engines:
@@ -375,8 +376,8 @@ def fuse_and_extract_regions(
     threshold_key = frozenset(active_engines)
     if threshold_key not in FUSION_THRESHOLDS:
         raise ValueError(
-            f"No hay umbral de fusion calibrado para la combinacion de motores activos "
-            f"{sorted(active_engines)}. Combinaciones soportadas: "
+            f"There is no calibrated fusion threshold for the active engine combination "
+            f"{sorted(active_engines)}. Supported combinations: "
             f"{[sorted(k) for k in FUSION_THRESHOLDS]}."
         )
     threshold = FUSION_THRESHOLDS[threshold_key]
@@ -414,9 +415,9 @@ def fuse_and_extract_regions(
             score_col, residue_col = per_engine_cols[engine_key]
             if n_residues is not None and len(group) != n_residues:
                 logger.warning(
-                    "Accession '%s': el motor '%s' devuelve %d residuo(s), pero otro motor activo "
-                    "ya establecio %d para la misma accession. Posible desalineacion de scores "
-                    "crudos; se omite este motor para esta accession.",
+                    "Accession '%s': engine '%s' returns %d residue(s), but another active engine "
+                    "already set %d for the same accession. Possible misalignment of raw "
+                    "scores; this engine is skipped for this accession.",
                     accession, engine_key, len(group), n_residues,
                 )
                 continue
@@ -430,7 +431,7 @@ def fuse_and_extract_regions(
         if not norm_by_engine or n_residues is None:
             continue
 
-        origen_label = "+".join(engine_abbrev[e] for e in active_engines if e in norm_by_engine)
+        origin_label = "+".join(engine_abbrev[e] for e in active_engines if e in norm_by_engine)
         fused = np.sum(np.vstack(list(norm_by_engine.values())), axis=0)
         full_sequence = sequence_lookup.get(accession, "")
 
@@ -465,7 +466,7 @@ def fuse_and_extract_regions(
                 "end": end,
                 "length": length,
                 "sequence": sequence,
-                "origen": origen_label,
+                "origin": origin_label,
                 "fused_score": float(fused[start0 : end0 + 1].mean()),
                 "candidate_source": candidate_source,
                 "fallback": candidate_source != "threshold",
@@ -484,9 +485,9 @@ def fuse_and_extract_regions(
 
 
 def print_fusion_table(union_df: pd.DataFrame, engine_keys: Optional[Sequence[str]] = None) -> None:
-    """Imprime la tabla de regiones fusionadas en consola (equivalente a ``consensus.print_union_table``)."""
+    """Print the table of fused regions to the console (equivalent to ``consensus.print_union_table``)."""
     if union_df.empty:
-        print(f"No se encontraron regiones de epitopo tras la fusion de scores.")
+        print(f"No epitope regions were found after the score fusion.")
         return
 
     if engine_keys is None:
@@ -498,7 +499,7 @@ def print_fusion_table(union_df: pd.DataFrame, engine_keys: Optional[Sequence[st
         Column("end", lambda r: str(r.end), 7, ">"),
         Column("len", lambda r: str(r.length), 6, ">"),
         Column("fused", lambda r: f"{r.fused_score:.4f}", 8, ">", prefix="  "),
-        Column("origen_cand.", lambda r: r.candidate_source, 12, "<", prefix="  "),
+        Column("origin_cand.", lambda r: r.candidate_source, 12, "<", prefix="  "),
         Column("sequence", lambda r: r.sequence, 0, "<", prefix="  "),
     ]
     print_fixed_width_table(union_df.itertuples(index=False), columns, group_by=lambda r: r.accession)
@@ -507,6 +508,6 @@ def print_fusion_table(union_df: pd.DataFrame, engine_keys: Optional[Sequence[st
     n_top_up = int(source_counts.get("top_up", 0))
     n_reserve = int(source_counts.get("reserve", 0))
     print(
-        f"\nResumen Fase 3 (fusion): {len(union_df)} region(es) sobre umbral "
-        f"({n_top_up} de completado, {n_reserve} de reserva) sobre {union_df['accession'].nunique()} accession(es)."
+        f"\nPhase 3 summary (fusion): {len(union_df)} region(s) above the threshold "
+        f"({n_top_up} top-up, {n_reserve} reserve) across {union_df['accession'].nunique()} accession(s)."
     )

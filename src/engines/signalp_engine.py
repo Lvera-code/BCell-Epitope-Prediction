@@ -47,50 +47,51 @@ _OUTPUT_COLUMNS = ["sequence", "signalp_prediction", "signalp_prob_other", "sign
 
 
 def _resolve_binary() -> Path:
-    """Valida que el interprete, el binario y los pesos de SignalP-6.0 existan."""
+    """Check that SignalP-6.0's interpreter, binary and weights exist."""
     python_bin = Path(Settings.SIGNALP_PYTHON_BIN)
     if not python_bin.is_file():
         raise EngineExecutionError(
-            f"No se encontro el interprete Python del venv de SignalP-6.0 en '{python_bin}'. "
-            "Ver README.md (Seccion 15) o apunta SIGNALP_PYTHON_BIN a la ubicacion correcta."
+            f"The Python interpreter of the SignalP-6.0 venv was not found at '{python_bin}'. "
+            "See README.md (Section 15) or point SIGNALP_PYTHON_BIN at the right location."
         )
     binary = python_bin.parent / Settings.SIGNALP_BINARY_NAME
     if not binary.is_file():
         raise EngineExecutionError(
-            f"No se encontro el ejecutable '{binary}'. Ver README.md (Seccion 15) o reinstala SignalP-6.0 "
-            "en el venv de SIGNALP_PYTHON_BIN ('pip install ./signalp-6.0')."
+            f"The '{binary}' executable was not found. See README.md (Section 15) or reinstall SignalP-6.0 "
+            "in the SIGNALP_PYTHON_BIN venv ('pip install ./signalp-6.0')."
         )
     model_dir = Path(Settings.SIGNALP_MODEL_DIR)
     if not (model_dir / "sequential_models_signalp6").is_dir():
         raise EngineExecutionError(
-            f"No se encontro 'sequential_models_signalp6/' dentro de '{model_dir}'. "
-            "Por restricciones de licencia academica, DTU Health Tech no permite redistribuir "
-            "los pesos: descargalos manualmente y apunta SIGNALP_MODEL_DIR a la carpeta que "
-            "los contiene. Ver README.md - Seccion de Instalacion."
+            f"'sequential_models_signalp6/' was not found inside '{model_dir}'. "
+            "Because of academic licence restrictions, DTU Health Tech does not allow the "
+            "weights to be redistributed: download them by hand and point SIGNALP_MODEL_DIR at "
+            "the folder that holds them. See README.md - Installation section."
         )
     return binary
 
 
 def predict_signal_peptide(sequences: List[str], output_dir: Path, filename_prefix: str = "") -> pd.DataFrame:
-    """Evalua presencia de peptido senal N-terminal con SignalP-6.0 local (modo slow-sequential).
+    """Assess the presence of an N-terminal signal peptide with local SignalP-6.0 (slow-sequential mode).
 
     Args:
-        sequences: Secuencias a evaluar (tipicamente un unico constructo
-            ensamblado en Fase 8). Vacio -> DataFrame vacio.
-        output_dir: Carpeta donde persistir la salida cruda de SignalP, para trazabilidad.
-        filename_prefix: Prefijo (tipicamente ``f"{input_stem}_"``) para la subcarpeta cruda.
+        sequences: Sequences to evaluate (typically a single construct
+            assembled in Phase 8). Empty -> empty DataFrame.
+        output_dir: Directory in which to persist SignalP's raw output, for traceability.
+        filename_prefix: Prefix (typically ``f"{input_stem}_"``) for the raw subdirectory.
 
     Returns:
-        DataFrame con columnas ``sequence``, ``signalp_prediction`` (``'OTHER'``
-        si NO se detecto peptido senal; ``'SP(Sec/SPI)'``/``'LIPO(Sec/SPII)'``/etc.
-        si si), ``signalp_prob_other``, ``signalp_prob_sp`` (probabilidad del tipo
-        Sec/SPI, el mas comun) y ``signalp_cs_position`` (posicion del sitio de
-        corte predicho, vacio si ``prediction == 'OTHER'``).
+        A DataFrame with the columns ``sequence``, ``signalp_prediction``
+        (``'OTHER'`` if NO signal peptide was detected;
+        ``'SP(Sec/SPI)'``/``'LIPO(Sec/SPII)'`` and so on if one was),
+        ``signalp_prob_other``, ``signalp_prob_sp`` (the probability of the
+        Sec/SPI type, the commonest) and ``signalp_cs_position`` (the position
+        of the predicted cleavage site, empty if ``prediction == 'OTHER'``).
 
     Raises:
-        EngineExecutionError: Si el venv/pesos no estan instalados, el
-            subproceso falla/excede el timeout, o la salida no tiene el
-            formato esperado.
+        EngineExecutionError: If the venv or the weights are not installed,
+            the subprocess fails or exceeds the timeout, or the output is not
+            in the expected format.
     """
     if not sequences:
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
@@ -103,7 +104,7 @@ def predict_signal_peptide(sequences: List[str], output_dir: Path, filename_pref
         fasta_path = tmp_dir / "candidates.fasta"
         with fasta_path.open("w", encoding="utf-8") as fh:
             for i, seq in enumerate(sequences):
-                fh.write(f">candidato_{i}\n{seq}\n")
+                fh.write(f">candidate_{i}\n{seq}\n")
 
         run_output_dir = tmp_dir / "out"
         cmd = [
@@ -113,28 +114,28 @@ def predict_signal_peptide(sequences: List[str], output_dir: Path, filename_pref
             "--organism", Settings.SIGNALP_ORGANISM,
             "--model_dir", Settings.SIGNALP_MODEL_DIR,
         ]
-        logger.info("Ejecutando SignalP-6.0 local: %s", " ".join(cmd))
+        logger.info("Running SignalP-6.0 locally: %s", " ".join(cmd))
         try:
             subprocess.run(cmd, check=True, capture_output=True, text=True,
                             timeout=Settings.SIGNALP_TIMEOUT_SECONDS)
         except subprocess.CalledProcessError as exc:
             raise EngineExecutionError(
-                f"SignalP-6.0 termino con exit code {exc.returncode}: {(exc.stderr or '<sin stderr>')[:2000]}"
+                f"SignalP-6.0 finished with exit code {exc.returncode}: {(exc.stderr or '<no stderr>')[:2000]}"
             ) from exc
         except subprocess.TimeoutExpired as exc:
-            raise EngineExecutionError(f"SignalP-6.0 excedio el tiempo limite de {Settings.SIGNALP_TIMEOUT_SECONDS}s.") from exc
+            raise EngineExecutionError(f"SignalP-6.0 exceeded the time limit of {Settings.SIGNALP_TIMEOUT_SECONDS}s.") from exc
 
         results_path = run_output_dir / "prediction_results.txt"
         if not results_path.is_file():
             raise EngineExecutionError(
-                f"SignalP-6.0 termino sin error pero no genero '{results_path}'."
+                f"SignalP-6.0 finished without error but did not write '{results_path}'."
             )
 
-        # 'prediction_results.txt' trae 2 lineas de comentario ('#...') antes
-        # de los datos (cabecera '# SignalP-6.0 ...' + '# ID Prediction ...'),
-        # numero variable segun version -- 'comment="#"' las salta todas sin
-        # asumir cuantas hay, en vez de un 'skiprows' fijo (bug real: con
-        # skiprows=1 la segunda linea de comentario se leia como fila de datos).
+        # 'prediction_results.txt' carries two comment lines ('#...') before the
+        # data (the header '# SignalP-6.0 ...' plus '# ID Prediction ...'), a
+        # number that varies with the version -- 'comment="#"' skips them all
+        # without assuming how many there are, rather than a fixed 'skiprows' (a
+        # real bug: with skiprows=1 the second comment line was read as a data row).
         raw = pd.read_csv(results_path, sep="\t", comment="#", header=None)
         raw.columns = ["ID", "Prediction", "OTHER", "SP", "LIPO", "TAT", "TATLIPO", "PILIN", "CS_Position"]
 
@@ -143,8 +144,8 @@ def predict_signal_peptide(sequences: List[str], output_dir: Path, filename_pref
 
     if len(raw) != len(sequences):
         raise EngineExecutionError(
-            f"SignalP-6.0 devolvio {len(raw)} prediccion(es), se esperaban {len(sequences)} "
-            "(una por secuencia de entrada)."
+            f"SignalP-6.0 returned {len(raw)} prediction(s), {len(sequences)} were expected "
+            "(one per input sequence)."
         )
 
     result = pd.DataFrame(
@@ -160,24 +161,25 @@ def predict_signal_peptide(sequences: List[str], output_dir: Path, filename_pref
 
 
 def print_signalp_report(report_df: pd.DataFrame) -> None:
-    """Imprime el informe de peptido senal del constructo."""
+    """Print the construct's signal peptide report."""
     if report_df.empty:
-        print("No hay secuencias candidatas para evaluar peptido senal.")
+        print("There are no candidate sequences whose signal peptide could be evaluated.")
         return
 
     columns = [
-        Column("Prediccion", lambda r: r.signalp_prediction, 16, ">"),
+        Column("Prediction", lambda r: r.signalp_prediction, 16, ">"),
         Column("Prob(OTHER)", lambda r: f"{r.signalp_prob_other:.4f}", 12, ">"),
-        # prefix="  ": 'CS pos: 24-25. Pr: 0.9771' (texto crudo de SignalP)
-        # suele exceder el 'width' -- sin este separador explicito, una
-        # columna que supera su ancho minimo queda pegada a la anterior sin
-        # ningun espacio (Column.width es un MINIMO, no trunca, ver table_format.py).
-        Column("Sitio de corte", lambda r: str(r.signalp_cs_position) if pd.notna(r.signalp_cs_position) else "-", 20, "<", prefix="  "),
+        # prefix="  ": 'CS pos: 24-25. Pr: 0.9771' (SignalP's raw text) usually
+        # exceeds the 'width' -- without this explicit separator, a column that
+        # exceeds its minimum width sits flush against the previous one without
+        # any space (Column.width is a MINIMUM and does not truncate, see
+        # table_format.py).
+        Column("Cleavage site", lambda r: str(r.signalp_cs_position) if pd.notna(r.signalp_cs_position) else "-", 20, "<", prefix="  "),
     ]
     print_fixed_width_table(report_df.itertuples(index=False), columns)
 
     n_with_sp = int((report_df["signalp_prediction"] != "OTHER").sum())
     if n_with_sp:
-        print(f"\n[AVISO] {n_with_sp} secuencia(s) con peptido senal predicho -- revisar antes de dar el constructo por valido.")
+        print(f"\n[WARNING] {n_with_sp} sequence(s) with a predicted signal peptide -- check before taking the construct as valid.")
     else:
-        print("\nNinguna secuencia tiene peptido senal predicho (resultado esperado para un constructo de fusion).")
+        print("\nNo sequence has a predicted signal peptide (the expected result for a fusion construct).")

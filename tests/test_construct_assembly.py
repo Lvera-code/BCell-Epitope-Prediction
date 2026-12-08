@@ -1,15 +1,16 @@
-"""Tests de la Fase 7 (src/engines/construct_assembly.py): seleccion top-N por clase,
-deduplicacion por nucleo de union, y ensamblaje con linkers.
+"""Tests of Phase 7 (src/engines/construct_assembly.py): top-N selection per class,
+deduplication by binding core, and assembly with linkers.
 
-Logica CASI 100% pura (sin subprocess), se prueba de punta a punta con DataFrames
-sinteticos que replican el formato real de safe_df/algpred_df/stackgly_df/htl_df/ctl_df.
-2 excepciones, ambas mockeadas por defecto via monkeypatch (autouse):
-``predict_allergenicity``/``predict_nglycosylation`` (invocadas por
-``_pad_short_bcell_candidates``) y ``filter_self_tolerant`` (invocada al final de
-``_select_bcell_candidates``, SI corre BLASTp real contra el proteoma humano en
-produccion -- sin mockear, secuencias sinteticas cortas como poly-A pueden matchear
-por azar y romper tests que no buscan probar ESTE mecanismo especificamente). Los
-tests dedicados a cada uno de esos 2 mecanismos anulan el mock por defecto.
+The logic is ALMOST entirely pure (no subprocess), and is tested end to end with
+synthetic DataFrames replicating the real format of
+safe_df/algpred_df/stackgly_df/htl_df/ctl_df. There are two exceptions, both mocked
+by default through monkeypatch (autouse):
+``predict_allergenicity``/``predict_nglycosylation`` (invoked by
+``_pad_short_bcell_candidates``) and ``filter_self_tolerant`` (invoked at the end of
+``_select_bcell_candidates``, which DOES run real BLASTp against the human proteome in
+production -- unmocked, short synthetic sequences such as poly-A can match by chance
+and break tests that are not out to prove THIS mechanism specifically). The tests
+dedicated to each of those two mechanisms override the default mock.
 """
 
 import pandas as pd
@@ -22,13 +23,13 @@ from src.config.settings import Settings
 
 @pytest.fixture(autouse=True)
 def _bypass_self_tolerance_reblast(monkeypatch):
-    """Por defecto, 'filter_self_tolerant' es un pass-through (nadie se descarta).
+    """By default, 'filter_self_tolerant' is a pass-through (nothing is discarded).
 
-    Evita que TODOS los tests que ejercitan `_select_bcell_candidates` con
-    output_dir/input_stem reales terminen invocando BLASTp de verdad -- lento y no
-    determinista (depende del proteoma humano real). Los tests que SI quieren
-    probar el re-chequeo de autotolerancia (ver seccion dedicada mas abajo)
-    sobreescriben este mock con uno que descarta secuencias especificas.
+    This keeps ALL the tests exercising `_select_bcell_candidates` with real
+    output_dir/input_stem from invoking BLASTp for real -- slow and not
+    deterministic (it depends on the real human proteome). The tests that DO want
+    to exercise the self-tolerance recheck (see the dedicated section below)
+    override this mock with one that discards specific sequences.
     """
     monkeypatch.setattr(
         construct_assembly_module, "filter_self_tolerant", lambda df, sequence_col, **kwargs: df
@@ -36,33 +37,33 @@ def _bypass_self_tolerance_reblast(monkeypatch):
 
 
 def _safe_df(rows):
-    """rows: lista de dicts con al menos accession/start/end/sequence + columnas '{motor}_score'."""
+    """rows: a list of dicts with at least accession/start/end/sequence plus '{engine}_score' columns."""
     return pd.DataFrame(rows)
 
 
 def _algpred_df(rows):
-    return pd.DataFrame(rows, columns=["sequence", "algpred_score", "algpred_veredicto"])
+    return pd.DataFrame(rows, columns=["sequence", "algpred_score", "algpred_verdict"])
 
 
 def _stackgly_df(rows):
-    return pd.DataFrame(rows, columns=["sequence", "sequon_position", "stackglyembed_veredicto", "stackglyembed_score"])
+    return pd.DataFrame(rows, columns=["sequence", "sequon_position", "stackglyembed_verdict", "stackglyembed_score"])
 
 
 def _conservation_df(rows):
-    """rows: lista de dicts con 'sequence'/'conservation_pct' (mismo formato que Fase 6b)."""
+    """rows: a list of dicts with 'sequence'/'conservation_pct' (the same format as Phase 6b)."""
     return pd.DataFrame(rows, columns=["sequence", "conservation_pct"])
 
 
 def _iedb_df(sequences):
-    """rows: lista de secuencias con >=1 match IEDB (mismo formato minimo que Fase 6c)."""
+    """rows: a list of sequences with at least one IEDB match (the same minimum format as Phase 6c)."""
     return pd.DataFrame({"sequence": sequences, "source_organism": ["X"] * len(sequences)})
 
 
 def _htl_ctl_row(accession, sequence_f5, core_9aa, start, end, n_prom, min_rank, netcleave_match=None, netcleave_score=None):
     row = {
         "accession": accession, "sequence_f5": sequence_f5, "core_9aa": core_9aa,
-        "start": start, "end": end, "origen": "Ed",
-        "n_alelos_promiscuos": n_prom, "n_alelos_evaluados": 27, "min_rank_el": min_rank,
+        "start": start, "end": end, "origin": "Ed",
+        "n_alleles_promiscuous": n_prom, "n_alleles_evaluated": 27, "min_rank_el": min_rank,
     }
     if netcleave_match is not None:
         row["netcleave_c_term_match"] = netcleave_match
@@ -70,23 +71,23 @@ def _htl_ctl_row(accession, sequence_f5, core_9aa, start, end, n_prom, min_rank,
     return row
 
 
-# --- Caso vacio -----------------------------------------------------------------------
+# --- Empty case ----------------------------------------------------------------------
 
 
-def test_todo_vacio_no_ensambla_nada():
+def test_everything_empty_assembles_nothing():
     empty = pd.DataFrame()
     seq, meta = assemble_construct(empty, empty, empty, empty, empty)
     assert seq == ""
     assert meta.empty
 
 
-# --- Seleccion B-cell: ya no filtra por Allergen/glyco, solo anota ---------------------
+# --- B-cell selection: it no longer filters on Allergen/glyco, only annotates --------
 
 
-def test_bcell_no_excluye_allergen_pero_lo_anota():
-    # La validacion de publicacion encontro que AlgPred2
-    # marcaba 'Allergen' 7 de 9 candidatos evaluados sin correlato clinico
-    # real -- se dejo de excluir, mismo tratamiento que la glicosilacion.
+def test_bcell_does_not_exclude_allergen_but_annotates_it():
+    # The publication validation found that AlgPred2 flagged 7 of the 9
+    # candidates evaluated as 'Allergen' with no real clinical correlate -- it
+    # stopped excluding them, the same treatment as glycosylation.
     safe = _safe_df([
         {"accession": "A", "start": 1, "end": 10, "sequence": "AAAAAAAAAA", "bepipred_score": 0.9},
         {"accession": "A", "start": 20, "end": 29, "sequence": "BBBBBBBBBB", "bepipred_score": 0.8},
@@ -107,9 +108,9 @@ def test_bcell_no_excluye_allergen_pero_lo_anota():
     assert "allergen=False" in non_allergen_row["source_score_note"]
 
 
-def test_bcell_no_excluye_con_sequon_glicosilado_pero_lo_anota():
-    # Existen anticuerpos descritos contra regiones glicosiladas -- ya no se
-    # descarta, solo se anota.
+def test_bcell_does_not_exclude_a_glycosylated_sequon_but_annotates_it():
+    # Antibodies against glycosylated regions are described -- nothing is
+    # discarded for this any longer, it is only annotated.
     safe = _safe_df([
         {"accession": "A", "start": 1, "end": 10, "sequence": "AAAAAAAAAA", "bepipred_score": 0.9},
         {"accession": "A", "start": 20, "end": 29, "sequence": "BBBBBBBBBB", "bepipred_score": 0.8},
@@ -118,7 +119,7 @@ def test_bcell_no_excluye_con_sequon_glicosilado_pero_lo_anota():
         ["AAAAAAAAAA", 0.1, "Non-Allergen"],
         ["BBBBBBBBBB", 0.1, "Non-Allergen"],
     ])
-    stackgly = _stackgly_df([["AAAAAAAAAA", 3, "Glicosilado", 0.8]])
+    stackgly = _stackgly_df([["AAAAAAAAAA", 3, "Glycosylated", 0.8]])
 
     seq, meta = assemble_construct(safe, algpred, stackgly, pd.DataFrame(), pd.DataFrame())
 
@@ -130,19 +131,19 @@ def test_bcell_no_excluye_con_sequon_glicosilado_pero_lo_anota():
     assert "glycosylated=False" in non_glyco_row["source_score_note"]
 
 
-def test_bcell_sin_sequon_en_absoluto_no_se_excluye():
-    # Un peptido que NUNCA aparece en stackgly_df (0 sequones) no debe tratarse
-    # como riesgoso -- Fase 4c solo produce filas para sequones reales.
+def test_bcell_with_no_sequon_at_all_is_not_excluded():
+    # A peptide that NEVER appears in stackgly_df (0 sequons) must not be treated
+    # as risky -- Phase 4c produces rows for real sequons alone.
     safe = _safe_df([{"accession": "A", "start": 1, "end": 10, "sequence": "AAAAAAAAAA", "bepipred_score": 0.9}])
     algpred = _algpred_df([["AAAAAAAAAA", 0.1, "Non-Allergen"]])
-    stackgly = _stackgly_df([])  # vacio: ningun peptido tenia sequon
+    stackgly = _stackgly_df([])  # empty: no peptide had a sequon
 
     seq, meta = assemble_construct(safe, algpred, stackgly, pd.DataFrame(), pd.DataFrame())
 
     assert seq == "AAAAAAAAAA"
 
 
-def test_bcell_rankea_por_mejor_score_disponible_y_respeta_top_n():
+def test_bcell_ranks_by_best_available_score_and_respects_top_n():
     rows = []
     algpred_rows = []
     for i, score in enumerate([0.9, 0.5, 0.7, 0.3]):
@@ -156,14 +157,14 @@ def test_bcell_rankea_por_mejor_score_disponible_y_respeta_top_n():
 
     bcell_rows = meta[meta["block"] == "B-cell"]
     assert len(bcell_rows) == 2
-    # Los 2 de mayor bepipred_score (0.9 y 0.7) deben ser los elegidos, en ese orden.
+    # The two with the highest bepipred_score (0.9 and 0.7) must be the ones chosen, in that order.
     assert list(bcell_rows["sequence"]) == ["SEQUENCE0", "XXSEQUENCE2"]
 
 
-# --- Conservacion (Fase 6b, OPCIONAL): anota, no filtra ni rankea ----------------------
+# --- Conservation (Phase 6b, OPTIONAL): it annotates, and neither filters nor ranks ---
 
 
-def test_bcell_anota_conservacion_si_se_provee():
+def test_bcell_annotates_conservation_when_provided():
     safe = _safe_df([{"accession": "A", "start": 1, "end": 10, "sequence": "AAAAAAAAAA", "bepipred_score": 0.9}])
     algpred = _algpred_df([["AAAAAAAAAA", 0.1, "Non-Allergen"]])
     conservation = _conservation_df([["AAAAAAAAAA", 66.67]])
@@ -175,7 +176,7 @@ def test_bcell_anota_conservacion_si_se_provee():
     assert "conservation_pct=66.67" in meta.iloc[0]["source_score_note"]
 
 
-def test_htl_ctl_anota_conservacion_por_sequence_f5():
+def test_htl_ctl_annotates_conservation_by_sequence_f5():
     htl = pd.DataFrame([_htl_ctl_row("A", "W1", "HTLCORE", 20, 28, 5, 0.5)])
     ctl = pd.DataFrame([_htl_ctl_row("A", "W2", "CTLCORE", 30, 38, 4, 0.3, netcleave_match=True, netcleave_score=0.9)])
     conservation = _conservation_df([["W1", 100.0], ["W2", 33.33]])
@@ -190,9 +191,9 @@ def test_htl_ctl_anota_conservacion_por_sequence_f5():
     assert "conservation_pct=33.33" in ctl_row["source_score_note"]
 
 
-def test_sin_panel_conservacion_no_agrega_columna_ni_nota():
-    # conservation_df=None (default): comportamiento identico a antes de
-    # este parametro, sin ningun rastro de 'conservation_pct' en la nota.
+def test_without_a_conservation_panel_no_column_or_note_is_added():
+    # conservation_df=None (the default): behaviour identical to before this
+    # parameter existed, without any trace of 'conservation_pct' in the note.
     safe = _safe_df([{"accession": "A", "start": 1, "end": 10, "sequence": "AAAAAAAAAA", "bepipred_score": 0.9}])
     algpred = _algpred_df([["AAAAAAAAAA", 0.1, "Non-Allergen"]])
 
@@ -201,10 +202,10 @@ def test_sin_panel_conservacion_no_agrega_columna_ni_nota():
     assert "conservation_pct" not in meta.iloc[0]["source_score_note"]
 
 
-# --- Regiones documentadas (Fase 6c, IEDB): anota, no filtra ni rankea -- solo B-cell -----
+# --- Documented regions (Phase 6c, IEDB): annotates, neither filters nor ranks -- B-cell only --
 
 
-def test_bcell_anota_documented_region_si_hay_match():
+def test_bcell_annotates_documented_region_when_there_is_a_match():
     safe = _safe_df([
         {"accession": "A", "start": 1, "end": 10, "sequence": "AAAAAAAAAA", "bepipred_score": 0.9},
         {"accession": "A", "start": 20, "end": 29, "sequence": "BBBBBBBBBB", "bepipred_score": 0.8},
@@ -213,7 +214,7 @@ def test_bcell_anota_documented_region_si_hay_match():
         ["AAAAAAAAAA", 0.1, "Non-Allergen"],
         ["BBBBBBBBBB", 0.1, "Non-Allergen"],
     ])
-    iedb = _iedb_df(["AAAAAAAAAA"])  # solo AAAAAAAAAA tiene match documentado
+    iedb = _iedb_df(["AAAAAAAAAA"])  # only AAAAAAAAAA has a documented match
 
     seq, meta = assemble_construct(safe, algpred, _stackgly_df([]), pd.DataFrame(), pd.DataFrame(), iedb_df=iedb)
 
@@ -224,9 +225,9 @@ def test_bcell_anota_documented_region_si_hay_match():
     assert "documented_region=False" in unmatched_row["source_score_note"]
 
 
-def test_sin_iedb_df_no_agrega_columna_ni_nota():
-    # iedb_df=None (default): comportamiento identico a antes de este
-    # parametro, sin ningun rastro de 'documented_region' en la nota.
+def test_without_an_iedb_df_no_column_or_note_is_added():
+    # iedb_df=None (the default): behaviour identical to before this parameter
+    # existed, without any trace of 'documented_region' in the note.
     safe = _safe_df([{"accession": "A", "start": 1, "end": 10, "sequence": "AAAAAAAAAA", "bepipred_score": 0.9}])
     algpred = _algpred_df([["AAAAAAAAAA", 0.1, "Non-Allergen"]])
 
@@ -235,24 +236,24 @@ def test_sin_iedb_df_no_agrega_columna_ni_nota():
     assert "documented_region" not in meta.iloc[0]["source_score_note"]
 
 
-def test_iedb_df_vacio_se_trata_igual_que_none():
+def test_an_empty_iedb_df_is_treated_like_none():
     safe = _safe_df([{"accession": "A", "start": 1, "end": 10, "sequence": "AAAAAAAAAA", "bepipred_score": 0.9}])
     algpred = _algpred_df([["AAAAAAAAAA", 0.1, "Non-Allergen"]])
-    iedb_vacio = pd.DataFrame(columns=["sequence", "source_organism"])
+    iedb_empty = pd.DataFrame(columns=["sequence", "source_organism"])
 
     seq, meta = assemble_construct(
-        safe, algpred, _stackgly_df([]), pd.DataFrame(), pd.DataFrame(), iedb_df=iedb_vacio
+        safe, algpred, _stackgly_df([]), pd.DataFrame(), pd.DataFrame(), iedb_df=iedb_empty
     )
 
     assert "documented_region" not in meta.iloc[0]["source_score_note"]
 
 
-def test_documented_region_no_se_anota_en_htl_ctl():
-    # IEDB (Fase 6c) es especificamente ensayos B-cell -- no aplica al
-    # mecanismo de reconocimiento MHC de HTL/CTL (ver docstring de
-    # iedb_engine), a diferencia de conservation_pct que si cubre las 3 clases.
+def test_documented_region_is_not_annotated_on_htl_ctl():
+    # IEDB (Phase 6c) is specifically B-cell assays -- it does not apply to the
+    # MHC recognition mechanism of HTL/CTL (see the docstring of iedb_engine),
+    # unlike conservation_pct, which does cover all three classes.
     htl = pd.DataFrame([_htl_ctl_row("A", "W1", "HTLCORE", 20, 28, 5, 0.5)])
-    iedb = _iedb_df(["W1"])  # aunque "matchee" por casualidad, no debe anotarse en HTL
+    iedb = _iedb_df(["W1"])  # even if it "matches" by chance, it must not be annotated on HTL
 
     seq, meta = assemble_construct(
         pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), htl, pd.DataFrame(), iedb_df=iedb
@@ -262,26 +263,26 @@ def test_documented_region_no_se_anota_en_htl_ctl():
     assert "documented_region" not in htl_row["source_score_note"]
 
 
-# --- Seleccion HTL/CTL: dedup por core_9aa + top-N -------------------------------------
+# --- HTL/CTL selection: dedup by core_9aa plus top N ---------------------------------
 
 
-def test_htl_dedup_por_core_se_queda_con_mejor_fila():
+def test_htl_dedup_by_core_keeps_the_best_row():
     htl = pd.DataFrame([
         _htl_ctl_row("A", "WINDOW1XXXXXXX", "CORE9AAXX", 100, 114, 3, 2.0),
-        _htl_ctl_row("A", "WINDOW2XXXXXXX", "CORE9AAXX", 101, 115, 5, 0.5),  # mismo core, mejor promiscuidad
+        _htl_ctl_row("A", "WINDOW2XXXXXXX", "CORE9AAXX", 101, 115, 5, 0.5),  # same core, better promiscuity
     ])
 
     seq, meta = assemble_construct(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), htl, pd.DataFrame())
 
     htl_rows = meta[meta["block"] == "HTL"]
     assert len(htl_rows) == 1
-    # sequence_f5 (ventana completa con flancos) de la fila ganadora, no el core.
+    # sequence_f5 (the full window with flanks) of the winning row, not the core.
     assert htl_rows.iloc[0]["sequence"] == "WINDOW2XXXXXXX"
-    assert "n_alelos_promiscuos=5" in htl_rows.iloc[0]["source_score_note"]
+    assert "n_alleles_promiscuous=5" in htl_rows.iloc[0]["source_score_note"]
     assert "glycosylated=False" in htl_rows.iloc[0]["source_score_note"]
 
 
-def test_ctl_prioriza_netcleave_match_sobre_promiscuidad():
+def test_ctl_prioritizes_a_netcleave_match_over_promiscuity():
     ctl = pd.DataFrame([
         _htl_ctl_row("A", "W1", "COREAAAAA", 1, 9, 10, 0.1, netcleave_match=False, netcleave_score=None),
         _htl_ctl_row("A", "W2", "COREBBBBB", 1, 9, 3, 2.0, netcleave_match=True, netcleave_score=0.5),
@@ -293,15 +294,15 @@ def test_ctl_prioriza_netcleave_match_sobre_promiscuidad():
 
     ctl_rows = meta[meta["block"] == "CTL"]
     assert len(ctl_rows) == 1
-    # W2/COREBBBBB tiene peor promiscuidad/%Rank pero SI tiene corte confirmado -> gana.
-    # La secuencia insertada es sequence_f5 (W2), no el core.
+    # W2/COREBBBBB has worse promiscuity/%Rank but DOES have a confirmed cut -> it wins.
+    # The sequence inserted is sequence_f5 (W2), not the core.
     assert ctl_rows.iloc[0]["sequence"] == "W2"
 
 
-# --- Linkers y orden de bloques ---------------------------------------------------------
+# --- Linkers and block order ----------------------------------------------------------
 
 
-def test_linkers_intra_e_inter_bloque_correctos():
+def test_intra_and_inter_block_linkers_are_right():
     safe = _safe_df([
         {"accession": "A", "start": 1, "end": 3, "sequence": "BCL1", "bepipred_score": 0.9},
         {"accession": "A", "start": 10, "end": 13, "sequence": "BCL2", "bepipred_score": 0.8},
@@ -312,58 +313,58 @@ def test_linkers_intra_e_inter_bloque_correctos():
 
     seq, meta = assemble_construct(safe, algpred, _stackgly_df([]), htl, ctl)
 
-    # Los bloques HTL/CTL insertan sequence_f5 (ventana completa con flancos:
-    # "W1"/"W2"), no core_9aa.
+    # The HTL/CTL blocks insert sequence_f5 (the full window with flanks:
+    # "W1"/"W2"), not core_9aa.
     expected = (
         "BCL1" + Settings.CONSTRUCT_LINKER_BCELL + "BCL2"
-        + Settings.CONSTRUCT_LINKER_INTERBLOQUE
+        + Settings.CONSTRUCT_LINKER_INTERBLOCK
         + "W1"
-        + Settings.CONSTRUCT_LINKER_INTERBLOQUE
+        + Settings.CONSTRUCT_LINKER_INTERBLOCK
         + "W2"
     )
     assert seq == expected
 
 
-def test_clase_vacia_se_omite_sin_linker_colgante():
-    # Sin HTL: B-cell debe unirse directo a CTL con un unico linker inter-bloque,
-    # no dos (uno "hacia" HTL vacio y otro "desde" HTL vacio).
+def test_empty_class_is_skipped_with_no_dangling_linker():
+    # Without HTL: B-cell must join CTL directly through a single inter-block
+    # linker, not two (one "towards" an empty HTL and another "from" it).
     safe = _safe_df([{"accession": "A", "start": 1, "end": 3, "sequence": "BCL1", "bepipred_score": 0.9}])
     algpred = _algpred_df([["BCL1", 0.1, "Non-Allergen"]])
     ctl = pd.DataFrame([_htl_ctl_row("A", "W2", "CTLCORE", 30, 38, 4, 0.3, netcleave_match=True, netcleave_score=0.9)])
 
     seq, meta = assemble_construct(safe, algpred, _stackgly_df([]), pd.DataFrame(), ctl)
 
-    assert seq == "BCL1" + Settings.CONSTRUCT_LINKER_INTERBLOQUE + "W2"
+    assert seq == "BCL1" + Settings.CONSTRUCT_LINKER_INTERBLOCK + "W2"
     assert "HTL" not in set(meta["block"])
 
 
-def test_solo_htl_y_ctl_sin_bcell():
-    # Caso real observado con un PDB (7c4s): 0 candidatos B-cell sobreviven
-    # pero HTL/CTL si. El constructo debe arrancar directo con HTL, sin
-    # ningun linker/hueco donde "deberia" ir el bloque B-cell.
+def test_htl_and_ctl_only_without_bcell():
+    # A real case observed with a PDB (7c4s): 0 B-cell candidates survive but
+    # HTL/CTL do. The construct must start straight away with HTL, without any
+    # linker or gap where the B-cell block "should" go.
     htl = pd.DataFrame([_htl_ctl_row("A", "W1", "HTLCORE", 20, 28, 5, 0.5)])
     ctl = pd.DataFrame([_htl_ctl_row("A", "W2", "CTLCORE", 30, 38, 4, 0.3, netcleave_match=True, netcleave_score=0.9)])
 
     seq, meta = assemble_construct(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), htl, ctl)
 
-    assert seq == "W1" + Settings.CONSTRUCT_LINKER_INTERBLOQUE + "W2"
+    assert seq == "W1" + Settings.CONSTRUCT_LINKER_INTERBLOCK + "W2"
     assert meta.iloc[0]["block"] == "HTL"
     assert "B-cell" not in set(meta["block"])
 
 
-def test_solo_una_clase_con_un_unico_candidato_sin_linker_intra():
-    # Un solo B-cell candidato, sin HTL/CTL: no debe insertar ningun linker
-    # intra-bloque (no hay "siguiente" candidato con quien unirse).
-    safe = _safe_df([{"accession": "A", "start": 1, "end": 3, "sequence": "UNICO", "bepipred_score": 0.9}])
-    algpred = _algpred_df([["UNICO", 0.1, "Non-Allergen"]])
+def test_a_single_class_with_one_candidate_has_no_intra_linker():
+    # A single B-cell candidate, without HTL/CTL: it must insert no intra-block
+    # linker (there is no "next" candidate to join).
+    safe = _safe_df([{"accession": "A", "start": 1, "end": 3, "sequence": "SINGLE", "bepipred_score": 0.9}])
+    algpred = _algpred_df([["SINGLE", 0.1, "Non-Allergen"]])
 
     seq, meta = assemble_construct(safe, algpred, _stackgly_df([]), pd.DataFrame(), pd.DataFrame())
 
-    assert seq == "UNICO"
+    assert seq == "SINGLE"
     assert len(meta) == 1
 
 
-def test_adjuvante_opcional_antepuesto_con_linker_rigido():
+def test_optional_adjuvant_prepended_with_rigid_linker():
     safe = _safe_df([{"accession": "A", "start": 1, "end": 3, "sequence": "BCL1", "bepipred_score": 0.9}])
     algpred = _algpred_df([["BCL1", 0.1, "Non-Allergen"]])
 
@@ -371,14 +372,14 @@ def test_adjuvante_opcional_antepuesto_con_linker_rigido():
         safe, algpred, _stackgly_df([]), pd.DataFrame(), pd.DataFrame(), adjuvant_sequence="ADJUVANT"
     )
 
-    assert seq == "ADJUVANT" + Settings.CONSTRUCT_LINKER_ADJUVANTE + "BCL1"
+    assert seq == "ADJUVANT" + Settings.CONSTRUCT_LINKER_ADJUVANT + "BCL1"
     assert meta.iloc[0]["block"] == "Adjuvante"
 
 
-# --- Invariante de trazabilidad -----------------------------------------------------------
+# --- Traceability invariant -----------------------------------------------------------
 
 
-def test_metadata_reconstruye_la_secuencia_exacta_siempre():
+def test_metadata_always_reconstructs_the_exact_sequence():
     safe = _safe_df([
         {"accession": "A", "start": 1, "end": 3, "sequence": "BCL1", "bepipred_score": 0.9},
         {"accession": "A", "start": 10, "end": 13, "sequence": "BCL2", "bepipred_score": 0.8},
@@ -393,23 +394,23 @@ def test_metadata_reconstruye_la_secuencia_exacta_siempre():
     seq, meta = assemble_construct(safe, algpred, _stackgly_df([]), htl, ctl)
 
     assert "".join(meta["sequence"]) == seq
-    # start/end de cada segmento deben ser contiguos y consistentes con su longitud.
+    # Each segment's start/end must be contiguous and consistent with its length.
     for row in meta.itertuples(index=False):
         assert row.end - row.start + 1 == len(row.sequence)
     for i in range(1, len(meta)):
         assert meta.iloc[i]["start"] == meta.iloc[i - 1]["end"] + 1
 
 
-# --- Ranking B-cell por consenso, no por escala de un solo motor -----------------------
+# --- B-cell ranking by consensus, not by one engine's scale --------------------------
 
 
-def test_bcell_rankea_por_consenso_no_por_escala_de_un_solo_motor():
-    """DiscoTope-3.0 es un score calibrado que puede superar 1 (a diferencia de
-    BepiPred/EpiDope/ScanNet, acotados a [0,1]). Antes del fix, max() de scores crudos
-    dejaba que esa escala mas grande dominara el ranking. El fix usa el percentil de cada
-    candidato DENTRO de su propia columna, promediado entre motores: el candidato fuerte en
-    AMBOS motores (SEQC) le gana al que domina en uno solo por pura escala (SEQB), pese a
-    que SEQB tiene el score crudo mas alto de toda la tabla.
+def test_bcell_ranks_by_consensus_not_by_a_single_engine_scale():
+    """DiscoTope-3.0 is a calibrated score that may exceed 1 (unlike
+    BepiPred/EpiDope/ScanNet, which are bounded to [0,1]). Before the fix, max() of
+    the raw scores let that larger scale dominate the ranking. The fix uses each
+    candidate's percentile WITHIN its own column, averaged across engines: the
+    candidate strong in BOTH engines (SEQC) beats the one dominating in only one by
+    pure scale (SEQB), even though SEQB has the highest raw score in the whole table.
     """
     rows = [
         {"accession": "A", "start": 1, "end": 4, "sequence": "SEQA", "bepipred_score": 0.95, "discotope_score": 0.1},
@@ -427,10 +428,10 @@ def test_bcell_rankea_por_consenso_no_por_escala_de_un_solo_motor():
     assert seq == "SEQC"
 
 
-# --- Recorte de candidatos B-cell largos a su mejor sub-ventana (Settings.CONSTRUCT_BCELL_MAX_LENGTH) ---
+# --- Trimming long B-cell candidates to their best sub-window (Settings.CONSTRUCT_BCELL_MAX_LENGTH) ---
 
 
-def test_bcell_candidato_corto_no_se_recorta(tmp_path):
+def test_short_bcell_candidate_is_not_trimmed(tmp_path):
     safe = _safe_df([{"accession": "A", "start": 1, "end": 10, "sequence": "SHORTSEQAA", "bepipred_score": 0.9}])
     algpred = _algpred_df([["SHORTSEQAA", 0.1, "Non-Allergen"]])
 
@@ -444,9 +445,10 @@ def test_bcell_candidato_corto_no_se_recorta(tmp_path):
     assert "trimmed_from_length" not in note
 
 
-def test_bcell_candidato_largo_se_recorta_a_la_mejor_subventana(tmp_path):
-    # Region fusionada de 30 aa; el tramo de mayor score por-residuo (BepiPred) esta en
-    # posiciones 11-15 (1-indexado, absoluto) -- 5 residuos con score 0.9, el resto 0.1.
+def test_long_bcell_candidate_is_trimmed_to_the_best_subwindow(tmp_path):
+    # A merged region of 30 aa; the stretch with the highest per-residue score
+    # (BepiPred) is at positions 11-15 (1-indexed, absolute) -- 5 residues scoring
+    # 0.9, the rest 0.1.
     full_sequence = "A" * 30
     per_residue_scores = [0.1] * 30
     for pos in range(11, 16):
@@ -474,12 +476,12 @@ def test_bcell_candidato_largo_se_recorta_a_la_mejor_subventana(tmp_path):
     assert "trimmed_from_length=30" in bcell_row["source_score_note"]
 
 
-def test_bcell_sin_raw_cacheado_recorta_centrado_como_fallback(tmp_path):
+def test_bcell_without_cached_raw_trims_centred_as_a_fallback(tmp_path):
     full_sequence = "A" * 10
     safe = _safe_df([{"accession": "P1", "start": 1, "end": 10, "sequence": full_sequence, "bepipred_score": 0.5}])
     algpred = _algpred_df([[full_sequence, 0.1, "Non-Allergen"]])
 
-    # output_dir existe pero sin ningun '{input_stem}_{motor}_raw.csv' cacheado.
+    # output_dir exists but without any cached '{input_stem}_{motor}_raw.csv'.
     seq, meta = assemble_construct(
         safe, algpred, _stackgly_df([]), pd.DataFrame(), pd.DataFrame(),
         output_dir=tmp_path, input_stem="NOCACHE", bcell_max_length=4,
@@ -487,17 +489,17 @@ def test_bcell_sin_raw_cacheado_recorta_centrado_como_fallback(tmp_path):
 
     assert len(seq) == 4
     bcell_row = meta[meta["block"] == "B-cell"].iloc[0]
-    # recorte centrado como fallback: offset = (10-4)//2 = 3 -> posiciones 4-7 (1-indexado)
+    # centred trim as the fallback: offset = (10-4)//2 = 3 -> positions 4-7 (1-indexed)
     assert bcell_row["source_start"] == 4
     assert bcell_row["source_end"] == 7
 
 
-# --- Padding de flancos nativos en candidatos B-cell cortos (Settings.CONSTRUCT_BCELL_FLANK_THRESHOLD) ---
+# --- Native flank padding on short B-cell candidates (Settings.CONSTRUCT_BCELL_FLANK_THRESHOLD) ---
 
 
 def _write_bepipred_raw(tmp_path, input_stem, accession, full_sequence):
-    """Escribe un raw CSV minimo (Accession/Residue/score) -- suficiente para
-    '_load_native_residues', el score en si no importa en estos tests de padding."""
+    """Write a minimal raw CSV (Accession/Residue/score) -- enough for
+    '_load_native_residues'; the score itself does not matter in these padding tests."""
     raw_df = pd.DataFrame({
         "Accession": [accession] * len(full_sequence),
         "Residue": list(full_sequence),
@@ -511,7 +513,7 @@ def _mock_predict_allergenicity(allergen_seqs):
         return pd.DataFrame({
             "sequence": sequences,
             "algpred_score": [0.9 if s in allergen_seqs else 0.1 for s in sequences],
-            "algpred_veredicto": ["Allergen" if s in allergen_seqs else "Non-Allergen" for s in sequences],
+            "algpred_verdict": ["Allergen" if s in allergen_seqs else "Non-Allergen" for s in sequences],
         })
     return _fake
 
@@ -522,14 +524,14 @@ def _mock_predict_nglycosylation(glyco_seqs):
         return pd.DataFrame({
             "sequence": rows,
             "sequon_position": [1] * len(rows),
-            "stackglyembed_veredicto": ["Glicosilado"] * len(rows),
+            "stackglyembed_verdict": ["Glycosylated"] * len(rows),
             "stackglyembed_score": [0.9] * len(rows),
         })
     return _fake
 
 
-def test_bcell_candidato_corto_se_extiende_con_flancos_nativos(monkeypatch, tmp_path):
-    # Proteina de 20 aa; el candidato corto ocupa las posiciones 9-12 (1-indexado, "SHRT").
+def test_short_bcell_candidate_is_extended_with_native_flanks(monkeypatch, tmp_path):
+    # A protein of 20 aa; the short candidate occupies positions 9-12 (1-indexed, "SHRT").
     full_sequence = "AAAAAAAASHRTAAAAAAAA"
     assert len(full_sequence) == 20
     _write_bepipred_raw(tmp_path, "GP1", "P1", full_sequence)
@@ -546,14 +548,14 @@ def test_bcell_candidato_corto_se_extiende_con_flancos_nativos(monkeypatch, tmp_
     )
 
     bcell_row = meta[meta["block"] == "B-cell"].iloc[0]
-    assert seq == "AAASHRTAAA"  # 3 aa nativos de margen a cada lado
+    assert seq == "AAASHRTAAA"  # 3 native aa of margin on each side
     assert bcell_row["source_start"] == 6
     assert bcell_row["source_end"] == 15
     assert "flanked_from_length=4" in bcell_row["source_score_note"]
 
 
-def test_bcell_candidato_en_el_borde_de_la_proteina_solo_extiende_hacia_adentro(monkeypatch, tmp_path):
-    # El candidato ya arranca en la posicion 1 -- no hay hacia donde extender a la izquierda.
+def test_bcell_candidate_at_the_protein_edge_extends_inwards_only(monkeypatch, tmp_path):
+    # The candidate already starts at position 1 -- there is nowhere to extend to the left.
     full_sequence = "SHRTAAAAAAAAAAAAAAAA"
     assert len(full_sequence) == 20
     _write_bepipred_raw(tmp_path, "GP1", "P1", full_sequence)
@@ -570,19 +572,19 @@ def test_bcell_candidato_en_el_borde_de_la_proteina_solo_extiende_hacia_adentro(
     )
 
     bcell_row = meta[meta["block"] == "B-cell"].iloc[0]
-    assert seq == "SHRTAAA"  # sin margen a la izquierda (ya en la posicion 1), 3 aa a la derecha
+    assert seq == "SHRTAAA"  # no margin on the left (already at position 1), 3 aa on the right
     assert bcell_row["source_start"] == 1
     assert bcell_row["source_end"] == 7
 
 
-def test_bcell_padding_se_aplica_igual_si_la_version_extendida_es_alergeno_pero_lo_anota(monkeypatch, tmp_path):
+def test_bcell_padding_still_applies_if_the_extended_version_is_an_allergen_but_annotates_it(monkeypatch, tmp_path):
     full_sequence = "AAAAAAAASHRTAAAAAAAA"
     _write_bepipred_raw(tmp_path, "GP1", "P1", full_sequence)
 
-    # La version extendida "AAASHRTAAA" es alergena
-    # segun el motor (mockeado) -- el padding ya NO se descarta por eso, se
-    # aplica igual y el veredicto de alergenicidad de la version YA extendida
-    # queda anotado en 'allergen' (mismo tratamiento que la glicosilacion).
+    # The extended version "AAASHRTAAA" is allergenic according to the (mocked)
+    # engine -- the padding is NO LONGER discarded for that, it is applied all the
+    # same and the allergenicity verdict of the ALREADY extended version is
+    # annotated in 'allergen' (the same treatment as glycosylation).
     monkeypatch.setattr(
         construct_assembly_module, "predict_allergenicity", _mock_predict_allergenicity({"AAASHRTAAA"})
     )
@@ -597,24 +599,24 @@ def test_bcell_padding_se_aplica_igual_si_la_version_extendida_es_alergeno_pero_
     )
 
     bcell_row = meta[meta["block"] == "B-cell"].iloc[0]
-    assert seq == "AAASHRTAAA"  # padding aplicado igual
+    assert seq == "AAASHRTAAA"  # the padding is applied all the same
     assert bcell_row["source_start"] == 9 - 3
     assert bcell_row["source_end"] == 12 + 3
     assert "allergen=True" in bcell_row["source_score_note"]
     assert "flanked_from_length=4" in bcell_row["source_score_note"]
 
 
-def test_bcell_candidato_ya_largo_no_se_extiende(monkeypatch, tmp_path):
+def test_already_long_bcell_candidate_is_not_extended(monkeypatch, tmp_path):
     full_sequence = "A" * 30
     _write_bepipred_raw(tmp_path, "GP1", "P1", full_sequence)
 
     calls = []
     monkeypatch.setattr(
         construct_assembly_module, "predict_allergenicity",
-        lambda *a, **k: calls.append(1) or pd.DataFrame(columns=["sequence", "algpred_score", "algpred_veredicto"]),
+        lambda *a, **k: calls.append(1) or pd.DataFrame(columns=["sequence", "algpred_score", "algpred_verdict"]),
     )
 
-    long_sequence = "A" * 16  # >= threshold (15), no deberia disparar padding
+    long_sequence = "A" * 16  # >= threshold (15), it should not trigger padding
     safe = _safe_df([{"accession": "P1", "start": 1, "end": 16, "sequence": long_sequence, "bepipred_score": 0.5}])
     algpred = _algpred_df([[long_sequence, 0.1, "Non-Allergen"]])
 
@@ -624,28 +626,28 @@ def test_bcell_candidato_ya_largo_no_se_extiende(monkeypatch, tmp_path):
     )
 
     assert seq == long_sequence
-    assert not calls  # predict_allergenicity nunca deberia invocarse
+    assert not calls  # predict_allergenicity should never be invoked
 
 
-# --- Re-chequeo de autotolerancia sobre la secuencia FINAL (filter_self_tolerant) ------
+# --- Self-tolerance recheck over the FINAL sequence (filter_self_tolerant) ------------
 
 
-def test_bcell_candidato_final_con_homologia_humana_se_excluye(monkeypatch, tmp_path):
-    """Fase 4 corre sobre la region padre (potencialmente mas larga
-    que 20 aa), asi que un motivo corto peligroso enterrado dentro puede pasar su filtro
-    de cobertura sin ser detectado. '_select_bcell_candidates' debe re-chequear la
-    secuencia FINAL (ya recortada/extendida) y descartar la que de verdad resulte
-    homologa al proteoma humano a esa escala."""
+def test_final_bcell_candidate_with_human_homology_is_excluded(monkeypatch, tmp_path):
+    """Phase 4 runs over the parent region (potentially longer than 20 aa), so a
+    short, dangerous motif buried inside can pass its coverage filter undetected.
+    '_select_bcell_candidates' must recheck the FINAL sequence (already
+    trimmed/extended) and discard the one that really does turn out homologous to
+    the human proteome at that scale."""
     monkeypatch.setattr(
         construct_assembly_module, "filter_self_tolerant",
-        lambda df, sequence_col, **kwargs: df[df[sequence_col] != "PELIGROSA"],
+        lambda df, sequence_col, **kwargs: df[df[sequence_col] != "DANGEROUS"],
     )
 
     safe = _safe_df([
-        {"accession": "P1", "start": 1, "end": 9, "sequence": "PELIGROSA", "bepipred_score": 0.9},
-        {"accession": "P1", "start": 20, "end": 28, "sequence": "INOFENSIV", "bepipred_score": 0.5},
+        {"accession": "P1", "start": 1, "end": 9, "sequence": "DANGEROUS", "bepipred_score": 0.9},
+        {"accession": "P1", "start": 20, "end": 28, "sequence": "HARMLESSAA", "bepipred_score": 0.5},
     ])
-    algpred = _algpred_df([["PELIGROSA", 0.1, "Non-Allergen"], ["INOFENSIV", 0.1, "Non-Allergen"]])
+    algpred = _algpred_df([["DANGEROUS", 0.1, "Non-Allergen"], ["HARMLESSAA", 0.1, "Non-Allergen"]])
 
     seq, meta = assemble_construct(
         safe, algpred, _stackgly_df([]), pd.DataFrame(), pd.DataFrame(),
@@ -653,18 +655,18 @@ def test_bcell_candidato_final_con_homologia_humana_se_excluye(monkeypatch, tmp_
     )
 
     bcell_rows = meta[meta["block"] == "B-cell"]
-    assert list(bcell_rows["sequence"]) == ["INOFENSIV"]
-    assert "PELIGROSA" not in seq
+    assert list(bcell_rows["sequence"]) == ["HARMLESSAA"]
+    assert "DANGEROUS" not in seq
 
 
-def test_bcell_todos_los_candidatos_con_homologia_humana_deja_bloque_vacio(monkeypatch, tmp_path):
+def test_bcell_all_candidates_with_human_homology_leaves_an_empty_block(monkeypatch, tmp_path):
     monkeypatch.setattr(
         construct_assembly_module, "filter_self_tolerant",
         lambda df, sequence_col, **kwargs: df.iloc[0:0],
     )
 
-    safe = _safe_df([{"accession": "P1", "start": 1, "end": 9, "sequence": "PELIGROSA", "bepipred_score": 0.9}])
-    algpred = _algpred_df([["PELIGROSA", 0.1, "Non-Allergen"]])
+    safe = _safe_df([{"accession": "P1", "start": 1, "end": 9, "sequence": "DANGEROUS", "bepipred_score": 0.9}])
+    algpred = _algpred_df([["DANGEROUS", 0.1, "Non-Allergen"]])
 
     seq, meta = assemble_construct(
         safe, algpred, _stackgly_df([]), pd.DataFrame(), pd.DataFrame(),
@@ -675,18 +677,19 @@ def test_bcell_todos_los_candidatos_con_homologia_humana_deja_bloque_vacio(monke
     assert meta.empty
 
 
-# --- Cobertura del parche conformacional real (Dt/Sn) dentro de la ventana sintetizada -
+# --- Coverage of the real conformational patch (Dt/Sn) inside the synthesized window -
 
-def test_bcell_anota_cobertura_conformacional_para_candidato_discotope(tmp_path):
-    """DiscoTope-3.0/ScanNet puntuan epitopos conformacionales potencialmente discontinuos
-    en secuencia lineal (Seccion 3.2 del paper); colapsarlos a una ventana contigua
-    sintetizable es una decision de diseno deliberada, no una propiedad biologica real.
-    Este test fija el contrato de la anotacion de transparencia: de los 10 residuos
-    reales de la proteina que DiscoTope-3.0 puntuo por encima de su umbral de produccion
-    (posiciones 1-10, score 0.95 >= Settings.DISCOTOPE_THRESHOLD=0.90), solo 6 (5-10)
-    caen dentro de la ventana finalmente sintetizada (5-14) -- cobertura = 6/10 = 60%."""
+def test_bcell_annotates_conformational_coverage_for_a_discotope_candidate(tmp_path):
+    """DiscoTope-3.0 and ScanNet score conformational epitopes potentially
+    discontinuous in linear sequence (Section 3.2 of the paper); collapsing them into
+    a contiguous, synthesizable window is a deliberate design decision rather than a
+    real biological property. This test fixes the contract of the transparency
+    annotation: of the 10 real residues of the protein DiscoTope-3.0 scored above its
+    production threshold (positions 1-10, score 0.95 >= Settings.DISCOTOPE_THRESHOLD
+    = 0.90), only 6 (5-10) fall inside the window finally synthesized (5-14) --
+    coverage = 6/10 = 60%."""
     full_sequence = "A" * 20
-    per_residue_scores = [0.95] * 10 + [0.50] * 10  # solo 1-10 por encima del umbral 0.90
+    per_residue_scores = [0.95] * 10 + [0.50] * 10  # only 1-10 above the 0.90 threshold
 
     raw_df = pd.DataFrame({
         "Accession": ["P1"] * 20,
@@ -695,18 +698,18 @@ def test_bcell_anota_cobertura_conformacional_para_candidato_discotope(tmp_path)
     })
     raw_df.to_csv(tmp_path / "GP1_discotope_raw.csv", index=False)
 
-    candidate_sequence = full_sequence[4:14]  # posiciones 5-14 (1-indexado)
+    candidate_sequence = full_sequence[4:14]  # positions 5-14 (1-indexed)
     safe = _safe_df([{
         "accession": "P1", "start": 5, "end": 14, "sequence": candidate_sequence,
-        "discotope_score": 0.95, "origen": "Dt",
+        "discotope_score": 0.95, "origin": "Dt",
     }])
     algpred = _algpred_df([[candidate_sequence, 0.1, "Non-Allergen"]])
 
     seq, meta = assemble_construct(
         safe, algpred, _stackgly_df([]), pd.DataFrame(), pd.DataFrame(),
-        # flank_threshold=1 (no 0: '0 or Settings...' seria falsy y recaeria en el default 15)
-        # desactiva el padding de flancos para este candidato de 10aa, para aislar la
-        # anotacion bajo prueba.
+        # flank_threshold=1 (not 0: '0 or Settings...' would be falsy and fall back
+        # to the default 15) disables flank padding for this 10 aa candidate, so as
+        # to isolate the annotation under test.
         output_dir=tmp_path, input_stem="GP1", bcell_flank_threshold=1,
     )
 
@@ -715,10 +718,10 @@ def test_bcell_anota_cobertura_conformacional_para_candidato_discotope(tmp_path)
     assert "conformational_coverage_pct=60.0" in bcell_row["source_score_note"]
 
 
-def test_bcell_candidato_sin_motor_estructural_no_anota_cobertura(tmp_path):
-    """Un candidato cuyo 'origen' es puramente de secuencia (Bp/Ed) no tiene parche
-    conformacional que perder -- no debe anotarse ninguna cobertura, ni con un raw
-    CSV de DiscoTope presente para OTRA region de la misma accession."""
+def test_bcell_candidate_without_structural_engine_annotates_no_coverage(tmp_path):
+    """A candidate whose 'origin' is purely sequence-based (Bp/Ed) has no
+    conformational patch to lose -- no coverage must be annotated, not even with a
+    DiscoTope raw CSV present for ANOTHER region of the same accession."""
     full_sequence = "A" * 20
     raw_df = pd.DataFrame({
         "Accession": ["P1"] * 20,
@@ -730,7 +733,7 @@ def test_bcell_candidato_sin_motor_estructural_no_anota_cobertura(tmp_path):
     candidate_sequence = full_sequence[4:14]
     safe = _safe_df([{
         "accession": "P1", "start": 5, "end": 14, "sequence": candidate_sequence,
-        "bepipred_score": 0.5, "origen": "Bp",
+        "bepipred_score": 0.5, "origin": "Bp",
     }])
     algpred = _algpred_df([[candidate_sequence, 0.1, "Non-Allergen"]])
 
@@ -743,15 +746,16 @@ def test_bcell_candidato_sin_motor_estructural_no_anota_cobertura(tmp_path):
     assert "conformational_coverage_pct" not in bcell_row["source_score_note"]
 
 
-def test_bcell_sin_raw_estructural_cacheado_no_falla_ni_anota(tmp_path):
-    """Si el candidato viene de DiscoTope/ScanNet ('origen' con 'Dt'/'Sn') pero no hay
-    raw CSV cacheado para esa accession (no deberia pasar en produccion, Fase 2 siempre
-    corre antes de Fase 7), la anotacion se omite en vez de fallar -- mismo principio de
-    degradacion suave que '_best_subwindow' con recorte centrado."""
+def test_bcell_without_cached_structural_raw_neither_fails_nor_annotates(tmp_path):
+    """If the candidate comes from DiscoTope/ScanNet ('origin' holding 'Dt'/'Sn')
+    but there is no cached raw CSV for that accession (which should not happen in
+    production, where Phase 2 always runs before Phase 7), the annotation is skipped
+    rather than failing -- the same principle of graceful degradation as
+    '_best_subwindow' with its centred trim."""
     candidate_sequence = "A" * 10
     safe = _safe_df([{
         "accession": "P1", "start": 5, "end": 14, "sequence": candidate_sequence,
-        "discotope_score": 0.95, "origen": "Dt",
+        "discotope_score": 0.95, "origin": "Dt",
     }])
     algpred = _algpred_df([[candidate_sequence, 0.1, "Non-Allergen"]])
 
@@ -764,22 +768,22 @@ def test_bcell_sin_raw_estructural_cacheado_no_falla_ni_anota(tmp_path):
     assert "conformational_coverage_pct" not in bcell_row["source_score_note"]
 
 
-# --- Deduplicacion cross-clase (B-cell -> HTL -> CTL) ----------------------------------
+# --- Cross-class deduplication (B-cell -> HTL -> CTL) ----------------------------------
 
 
-def test_htl_solapado_con_bcell_se_excluye_y_entra_el_siguiente_mejor():
-    """Reproduce el patron real encontrado en el panel de validacion (p. ej. 5O14,
-    9BJG, 9BJH): un candidato HTL que solapa exactamente el bloque B-cell ya
-    seleccionado, aunque puntue mejor que el resto, debe excluirse -- y el
-    siguiente mejor candidato HTL NO solapante debe ocupar su lugar (no dejar
-    la clase con menos de top_n bloques)."""
+def test_htl_overlapping_bcell_is_excluded_and_the_next_best_comes_in():
+    """Reproduces the real pattern found in the validation panel (5O14, 9BJG and
+    9BJH, for instance): an HTL candidate that overlaps exactly the B-cell block
+    already selected must be excluded even though it scores better than the rest --
+    and the next best NON-overlapping HTL candidate must take its place (rather than
+    leaving the class with fewer than top_n blocks)."""
     safe = _safe_df([{"accession": "A", "start": 20, "end": 34, "sequence": "B" * 15, "bepipred_score": 0.9}])
     algpred = _algpred_df([["B" * 15, 0.1, "Non-Allergen"]])
     htl = pd.DataFrame([
-        # Solapa el bloque B-cell (20-34) y puntua MEJOR (n_prom mas alto) --
-        # sin dedup cross-clase, esta seria la seleccionada.
+        # It overlaps the B-cell block (20-34) and scores BETTER (a higher n_prom) --
+        # without cross-class dedup, this would be the one selected.
         _htl_ctl_row("A", "OVERLAP", "OVLCORE", 20, 34, n_prom=10, min_rank=0.1),
-        # No solapa, puntua peor -- debe ser la seleccionada tras excluir la anterior.
+        # It does not overlap and scores worse -- it must be the one selected once the previous is excluded.
         _htl_ctl_row("A", "NOOVERLAP", "NOVCORE", 50, 64, n_prom=3, min_rank=0.8),
     ])
 
@@ -790,18 +794,18 @@ def test_htl_solapado_con_bcell_se_excluye_y_entra_el_siguiente_mejor():
     assert htl_rows.iloc[0]["sequence"] == "NOOVERLAP"
 
 
-def test_ctl_solapado_con_bcell_o_htl_se_excluye():
-    """Mismo mecanismo que el test anterior, para CTL frente a B-cell Y HTL ya
-    seleccionados (orden de ensamblaje B-cell -> HTL -> CTL)."""
+def test_ctl_overlapping_bcell_or_htl_is_excluded():
+    """The same mechanism as the previous test, for CTL against the B-cell AND HTL
+    blocks already selected (the assembly order B-cell -> HTL -> CTL)."""
     safe = _safe_df([{"accession": "A", "start": 1, "end": 10, "sequence": "B" * 10, "bepipred_score": 0.9}])
     algpred = _algpred_df([["B" * 10, 0.1, "Non-Allergen"]])
     htl = pd.DataFrame([_htl_ctl_row("A", "W1", "HTLCORE", 20, 34, n_prom=5, min_rank=0.5)])
     ctl = pd.DataFrame([
-        # Solapa el bloque B-cell.
+        # It overlaps the B-cell block.
         _htl_ctl_row("A", "OVERLAP_BCELL", "OVBCORE", 1, 10, n_prom=10, min_rank=0.1, netcleave_match=True, netcleave_score=0.9),
-        # Solapa el bloque HTL.
+        # It overlaps the HTL block.
         _htl_ctl_row("A", "OVERLAP_HTL", "OVHCORE", 25, 34, n_prom=9, min_rank=0.2, netcleave_match=True, netcleave_score=0.9),
-        # No solapa ninguno de los dos.
+        # It overlaps neither of the two.
         _htl_ctl_row("A", "CLEAN", "CLNCORE", 50, 59, n_prom=2, min_rank=0.9, netcleave_match=False, netcleave_score=0.1),
     ])
 
@@ -812,9 +816,9 @@ def test_ctl_solapado_con_bcell_o_htl_se_excluye():
     assert ctl_rows.iloc[0]["sequence"] == "CLEAN"
 
 
-def test_htl_sin_solapamiento_no_se_ve_afectado():
-    """Caso base: si ningun candidato HTL solapa el bloque B-cell, la seleccion
-    no cambia respecto al comportamiento anterior a la deduplicacion cross-clase."""
+def test_htl_without_overlap_is_unaffected():
+    """The base case: if no HTL candidate overlaps the B-cell block, the selection is
+    unchanged with respect to the behaviour before cross-class deduplication."""
     safe = _safe_df([{"accession": "A", "start": 1, "end": 10, "sequence": "B" * 10, "bepipred_score": 0.9}])
     algpred = _algpred_df([["B" * 10, 0.1, "Non-Allergen"]])
     htl = pd.DataFrame([_htl_ctl_row("A", "W1", "HTLCORE", 20, 34, n_prom=5, min_rank=0.5)])
@@ -824,13 +828,13 @@ def test_htl_sin_solapamiento_no_se_ve_afectado():
     assert meta[meta["block"] == "HTL"].iloc[0]["sequence"] == "W1"
 
 
-def test_solapamiento_en_otra_accession_no_excluye():
-    """El solapamiento cross-clase solo aplica dentro de la MISMA accession --
-    un candidato HTL en una accession distinta con el mismo rango de posiciones
-    no debe excluirse."""
+def test_an_overlap_on_another_accession_does_not_exclude():
+    """Cross-class overlap applies only within the SAME accession -- an HTL
+    candidate in a different accession with the same range of positions must not be
+    excluded."""
     safe = _safe_df([{"accession": "A", "start": 20, "end": 34, "sequence": "B" * 15, "bepipred_score": 0.9}])
     algpred = _algpred_df([["B" * 15, 0.1, "Non-Allergen"]])
-    htl = pd.DataFrame([_htl_ctl_row("OTRA_ACCESSION", "W1", "HTLCORE", 20, 34, n_prom=5, min_rank=0.5)])
+    htl = pd.DataFrame([_htl_ctl_row("OTHER_ACCESSION", "W1", "HTLCORE", 20, 34, n_prom=5, min_rank=0.5)])
 
     seq, meta = assemble_construct(safe, algpred, _stackgly_df([]), htl, pd.DataFrame())
 

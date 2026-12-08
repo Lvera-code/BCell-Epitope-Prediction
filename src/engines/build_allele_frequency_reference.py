@@ -40,9 +40,9 @@ import pandas as pd
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _OUTPUT_PATH = _REPO_ROOT / "reference_db" / "allele_frequencies" / "world_pooled_afnd.csv"
 
-# Paneles actuales (ver netmhcpan_engine.NETMHCPAN_REFERENCE_PANEL /
-# netmhciipan_engine.IEDB_REFERENCE_PANEL) -- si el panel cambia, correr este
-# script de nuevo para regenerar la referencia con los alelos nuevos.
+# The current panels (see netmhcpan_engine.NETMHCPAN_REFERENCE_PANEL /
+# netmhciipan_engine.IEDB_REFERENCE_PANEL) -- if a panel changes, run this
+# script again to regenerate the reference with the new alleles.
 _MHC1_PANEL = (
     "HLA-A01:01,HLA-A02:01,HLA-A03:01,HLA-A24:02,HLA-A26:01,"
     "HLA-B07:02,HLA-B08:01,HLA-B27:05,HLA-B39:01,HLA-B40:01,HLA-B58:01,HLA-B15:01,"
@@ -69,7 +69,7 @@ def _weighted_freq(afnd: pd.DataFrame, gene: str, allele_code: str):
 
 
 def build_reference(afnd_tsv_path: str) -> pd.DataFrame:
-    """Construye el CSV de referencia a partir de ``afnd.tsv`` (mirror de AFND)."""
+    """Build the reference CSV from ``afnd.tsv`` (a mirror of AFND)."""
     afnd = pd.read_csv(afnd_tsv_path, sep="\t")
     afnd = afnd[afnd["group"] == "hla"].copy()
     afnd["n"] = pd.to_numeric(afnd["n"], errors="coerce")
@@ -111,11 +111,11 @@ def build_reference(afnd_tsv_path: str) -> pd.DataFrame:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        print(f"Uso: python -m src.engines.build_allele_frequency_reference <ruta_a_afnd.tsv>", file=sys.stderr)
+        print(f"Usage: python -m src.engines.build_allele_frequency_reference <path_to_afnd.tsv>", file=sys.stderr)
         sys.exit(1)
 
     reference = build_reference(sys.argv[1])
     _OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     reference.to_csv(_OUTPUT_PATH, index=False)
     n_missing = reference["frequency"].isna().sum()
-    print(f"Referencia guardada en: {_OUTPUT_PATH} ({len(reference)} alelos, {n_missing} sin dato disponible).")
+    print(f"Reference saved to: {_OUTPUT_PATH} ({len(reference)} alleles, {n_missing} with no datum available).")

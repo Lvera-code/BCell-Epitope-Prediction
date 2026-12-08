@@ -44,7 +44,7 @@ supports two modes with DIFFERENT output CSV formats, just like
         identifiers returned match one to one with those sent.
 
 The default remains model 1 on purpose, so as not to alter already
-generated outputs. Changing it to 2 modifies ``*_constructo_chequeo.csv`` (three
+generated outputs. Changing it to 2 modifies ``*_construct_check.csv`` (three
 new evidence columns) and forces a re-run of the validation panel,
 which is exactly what was done at the time with AlgPred2.
 
@@ -81,127 +81,199 @@ from src.utils.table_format import Column, print_fixed_width_table
 
 logger = setup_logger(__name__)
 
-_OUTPUT_COLUMNS = ["sequence", "toxinpred_score", "toxinpred_veredicto"]
+_OUTPUT_COLUMNS = ["sequence", "toxinpred_score", "toxinpred_verdict"]
+# Model 2 only: they are appended at the end so as not to alter the historical
+# three-column schema model 1 (the default) produces.
+_HYBRID_COLUMNS = ["toxinpred_ml_score", "toxinpred_merci_score", "toxinpred_blast_score"]
+_MODEL1_COLUMNS = {"Sequence", "ML_Score", "Prediction"}
+_MODEL2_COLUMNS = {"Subject", "ML Score", "MERCI Score", "BLAST Score", "Hybrid Score", "Prediction"}
+_HYBRID_SHIM_PATH = Path(__file__).resolve().parent / "toxinpred2_hybrid_shim.py"
 
 
 def _resolve_binary() -> Path:
-    """Valida que el interprete y el script de consola de ToxinPred2 existan.
+    """Check that ToxinPred2's interpreter and console script exist.
 
-    ``toxinpred2`` se instala como entry point de consola (``pip install
-    toxinpred2``, sin ``__main__.py`` propio: ``python -m toxinpred2`` NO
-    funciona), asi que se invoca el ejecutable ``toxinpred2`` del ``bin/``
-    del venv directamente, no el interprete + un path de script como en
-    ``algpred_engine.py``/``netcleave_engine.py`` (esos si son scripts .py sueltos).
+    ``toxinpred2`` is installed as a console entry point (``pip install
+    toxinpred2``, without a ``__main__.py`` of its own: ``python -m
+    toxinpred2`` does NOT work), so the ``toxinpred2`` executable in the
+    venv's ``bin/`` is invoked directly rather than the interpreter plus a
+    script path as in ``algpred_engine.py``/``netcleave_engine.py`` (those are
+    standalone .py scripts).
     """
     python_bin = Path(Settings.TOXINPRED2_PYTHON_BIN)
     if not python_bin.is_file():
         raise EngineExecutionError(
-            f"No se encontro el interprete Python del venv de ToxinPred2 en '{python_bin}'. "
-            "Ver README.md (Seccion 13) o apunta TOXINPRED2_PYTHON_BIN a la ubicacion correcta."
+            f"The Python interpreter of the ToxinPred2 venv was not found at '{python_bin}'. "
+            "See README.md (Section 13) or point TOXINPRED2_PYTHON_BIN at the right location."
         )
     binary = python_bin.parent / Settings.TOXINPRED2_BINARY_NAME
     if not binary.is_file():
         raise EngineExecutionError(
-            f"No se encontro el ejecutable '{binary}'. Ver README.md (Seccion 13) o reinstala ToxinPred2 "
-            f"en el venv de TOXINPRED2_PYTHON_BIN ('pip install toxinpred2')."
+            f"The '{binary}' executable was not found. See README.md (Section 13) or reinstall ToxinPred2 "
+            f"in the TOXINPRED2_PYTHON_BIN venv ('pip install toxinpred2')."
         )
     return binary
 
 
+def _resolve_launcher(model: int) -> List[str]:
+    """Return the command prefix according to the model requested.
+
+    Model 1: the venv's console executable, verbatim (the historical route).
+    Model 2: the venv's interpreter against the project's shim, which fixes
+    upstream's ``NameError`` (see the module docstring).
+    """
+    binary = _resolve_binary()
+    if model == 1:
+        return [str(binary)]
+    if not _HYBRID_SHIM_PATH.is_file():
+        raise EngineExecutionError(
+            f"ToxinPred2 hybrid mode needs the '{_HYBRID_SHIM_PATH}' shim, which does not exist. "
+            "Restore it from the repository or use TOXINPRED2_MODEL=1."
+        )
+    return [str(Path(Settings.TOXINPRED2_PYTHON_BIN)), str(_HYBRID_SHIM_PATH)]
+
+
+def _parse_raw(raw: pd.DataFrame, input_seqs: List[str], model: int) -> pd.DataFrame:
+    """Normalize ToxinPred2's raw CSV to the wrapper's output schema."""
+    if model == 1:
+        if not _MODEL1_COLUMNS.issubset(raw.columns):
+            raise EngineExecutionError(
+                f"The CSV format of ToxinPred2 (model 1) does not match what was expected. "
+                f"Columns found: {list(raw.columns)}."
+            )
+        return pd.DataFrame({
+            "sequence": raw["Sequence"],
+            "toxinpred_score": raw["ML_Score"],
+            "toxinpred_verdict": raw["Prediction"],
+        })
+
+    if not _MODEL2_COLUMNS.issubset(raw.columns):
+        raise EngineExecutionError(
+            f"The CSV format of ToxinPred2 (model 2, hybrid) does not match what was expected. "
+            f"Columns found: {list(raw.columns)}."
+        )
+    # Model 2 does not return the sequence, only the identifier: it is
+    # reconstructed by position, but NOT blindly. The identifiers returned are
+    # required to be exactly those sent and in the same order, because a silent
+    # mismatch would assign one sequence's verdict to another.
+    expected_ids = [f"candidate_{i}" for i in range(len(input_seqs))]
+    returned_ids = [str(x).lstrip(">") for x in raw["Subject"].tolist()]
+    if returned_ids != expected_ids:
+        raise EngineExecutionError(
+            "ToxinPred2 (model 2) returned identifiers that do not match the ones sent: "
+            f"expected {expected_ids}, returned {returned_ids}."
+        )
+    return pd.DataFrame({
+        "sequence": input_seqs,
+        "toxinpred_score": raw["Hybrid Score"].values,
+        "toxinpred_verdict": raw["Prediction"].values,
+        "toxinpred_ml_score": raw["ML Score"].values,
+        "toxinpred_merci_score": raw["MERCI Score"].values,
+        "toxinpred_blast_score": raw["BLAST Score"].values,
+    })
+
+
 def predict_toxicity(
-    sequences: List[str], output_dir: Path, filename_prefix: str = "", threshold: float = None
+    sequences: List[str], output_dir: Path, filename_prefix: str = "",
+    threshold: float = None, model: int = None
 ) -> pd.DataFrame:
-    """Evalua toxicidad de cada secuencia con ToxinPred 2.0 local.
+    """Assess each sequence's toxicity with local ToxinPred 2.0.
 
     Args:
-        sequences: Secuencias a evaluar (tipicamente un unico constructo
-            ensamblado en Fase 8, pero acepta cualquier batch). Vacio -> DataFrame vacio.
-        output_dir: Carpeta donde persistir el CSV crudo devuelto por ToxinPred2.
-        filename_prefix: Prefijo (tipicamente ``f"{input_stem}_"``) para el CSV crudo.
-        threshold: Umbral de score (por defecto ``Settings.TOXINPRED2_THRESHOLD``, 0.6).
+        sequences: Sequences to evaluate (typically a single construct
+            assembled in Phase 8, though it accepts any batch). Empty -> empty DataFrame.
+        output_dir: Directory in which to persist the raw CSV ToxinPred2 returns.
+        filename_prefix: Prefix (typically ``f"{input_stem}_"``) for the raw CSV.
+        threshold: Score threshold (``Settings.TOXINPRED2_THRESHOLD`` by default, 0.6).
+        model: 1 (pure ML) or 2 (hybrid). ``Settings.TOXINPRED2_MODEL`` by
+            default. In model 2 the DataFrame carries three extra evidence
+            columns
+            (``toxinpred_ml_score``/``toxinpred_merci_score``/``toxinpred_blast_score``)
+            and ``toxinpred_score`` becomes the ``Hybrid Score`` rather than
+            the ML score.
 
     Returns:
-        DataFrame con columnas ``sequence``, ``toxinpred_score``, ``toxinpred_veredicto``
-        (``'Toxin'`` / ``'Non-Toxin'``, texto crudo de ToxinPred2).
+        A DataFrame with the columns ``sequence``, ``toxinpred_score`` and
+        ``toxinpred_verdict`` (``'Toxin'`` / ``'Non-Toxin'``, ToxinPred2's
+        raw text).
 
     Raises:
-        EngineExecutionError: Si el venv no esta instalado, el subproceso
-            falla/excede el timeout, o el CSV de salida no tiene el formato esperado.
+        EngineExecutionError: If the venv is not installed, the subprocess
+            fails or exceeds the timeout, or the output CSV is not in the
+            expected format.
     """
-    if not sequences:
-        return pd.DataFrame(columns=_OUTPUT_COLUMNS)
+    model = model if model is not None else Settings.TOXINPRED2_MODEL
+    if model not in (1, 2):
+        raise EngineExecutionError(
+            f"Unsupported ToxinPred2 model: {model}. Valid values: 1 (pure ML) or 2 (hybrid)."
+        )
+    columns = _OUTPUT_COLUMNS + (_HYBRID_COLUMNS if model == 2 else [])
 
-    binary = _resolve_binary()
+    if not sequences:
+        return pd.DataFrame(columns=columns)
+
+    launcher = _resolve_launcher(model)
     threshold = threshold if threshold is not None else Settings.TOXINPRED2_THRESHOLD
 
-    # Workaround del bug de tamano de batch == 1 (ver docstring del modulo).
+    # Workaround for the batch-size-of-1 bug (see the module docstring).
     padded = len(sequences) == 1
     input_seqs = sequences + [sequences[0]] if padded else sequences
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    # Resuelto a absoluto: el subprocess de abajo corre con 'cwd=tmp' (el
-    # directorio temporal del batch), asi que un 'output_dir' relativo
-    # (default de Settings.FASTA_OUTPUT_DIR) se resolveria contra ESE
-    # directorio, no el de pipeline.py -- mismo bug real confirmado en
-    # algpred_engine.py, ver su docstring inline.
+    # Resolved to absolute: the subprocess below runs with 'cwd=tmp' (the
+    # batch's temporary directory), so a relative 'output_dir' (the default of
+    # Settings.FASTA_OUTPUT_DIR) would resolve against THAT directory rather
+    # than pipeline.py's -- the same real bug confirmed in algpred_engine.py,
+    # see its inline docstring.
     raw_csv_path = (output_dir / f"{filename_prefix}toxinpred_raw.csv").resolve()
 
     with tempfile.TemporaryDirectory(prefix="toxinpred_") as tmp:
         fasta_path = Path(tmp) / "candidates.fasta"
         with fasta_path.open("w", encoding="utf-8") as fh:
             for i, seq in enumerate(input_seqs):
-                fh.write(f">candidato_{i}\n{seq}\n")
+                fh.write(f">candidate_{i}\n{seq}\n")
 
-        cmd = [
-            str(binary),
+        cmd = launcher + [
             "-i", str(fasta_path), "-o", str(raw_csv_path),
             "-t", str(threshold), "-d", "2",
         ]
-        logger.info("Ejecutando ToxinPred2 local: %s", " ".join(cmd))
+        if model == 2:
+            cmd += ["-m", "2"]
+        logger.info("Running ToxinPred2 locally: %s", " ".join(cmd))
         try:
             subprocess.run(cmd, check=True, capture_output=True, text=True,
                             timeout=Settings.TOXINPRED2_TIMEOUT_SECONDS, cwd=tmp)
         except subprocess.CalledProcessError as exc:
             raise EngineExecutionError(
-                f"ToxinPred2 termino con exit code {exc.returncode}: {(exc.stderr or '<sin stderr>')[:2000]}"
+                f"ToxinPred2 finished with exit code {exc.returncode}: {(exc.stderr or '<no stderr>')[:2000]}"
             ) from exc
         except subprocess.TimeoutExpired as exc:
-            raise EngineExecutionError(f"ToxinPred2 excedio el tiempo limite de {Settings.TOXINPRED2_TIMEOUT_SECONDS}s.") from exc
+            raise EngineExecutionError(f"ToxinPred2 exceeded the time limit of {Settings.TOXINPRED2_TIMEOUT_SECONDS}s.") from exc
 
     if not raw_csv_path.is_file():
-        raise EngineExecutionError(f"ToxinPred2 termino sin error pero no genero el CSV esperado en '{raw_csv_path}'.")
+        raise EngineExecutionError(f"ToxinPred2 finished without error but did not write the expected CSV at '{raw_csv_path}'.")
 
     raw = pd.read_csv(raw_csv_path)
-    if not {"Sequence", "ML_Score", "Prediction"}.issubset(raw.columns):
-        raise EngineExecutionError(
-            f"El formato del CSV de ToxinPred2 no coincide con lo esperado. Columnas encontradas: {list(raw.columns)}."
-        )
+    result = _parse_raw(raw, input_seqs, model)
 
     if padded:
-        raw = raw.iloc[: len(sequences)]
+        result = result.iloc[: len(sequences)]
 
-    result = pd.DataFrame(
-        {
-            "sequence": raw["Sequence"],
-            "toxinpred_score": raw["ML_Score"],
-            "toxinpred_veredicto": raw["Prediction"],
-        }
-    )
-    return result[_OUTPUT_COLUMNS]
+    return result[columns].reset_index(drop=True)
 
 
 def print_toxicity_report(report_df: pd.DataFrame) -> None:
-    """Imprime el informe de toxicidad: analogo a ``algpred_engine.print_allergenicity_report``."""
+    """Print the toxicity report: analogous to ``algpred_engine.print_allergenicity_report``."""
     if report_df.empty:
-        print("No hay secuencias candidatas para evaluar toxicidad.")
+        print("There are no candidate sequences whose toxicity could be evaluated.")
         return
 
     columns = [
         Column("ML_Score", lambda r: f"{r.toxinpred_score:.4f}", 12, ">"),
-        Column("Veredicto", lambda r: r.toxinpred_veredicto, 16, ">"),
+        Column("Verdict", lambda r: r.toxinpred_verdict, 16, ">"),
     ]
     print_fixed_width_table(report_df.itertuples(index=False), columns)
 
-    n_toxin = int((report_df["toxinpred_veredicto"] == "Toxin").sum())
-    n_non_toxin = int((report_df["toxinpred_veredicto"] == "Non-Toxin").sum())
-    print(f"\nResumen toxicidad: {n_non_toxin} no toxico(s) / {n_toxin} toxico(s) potencial(es).")
+    n_toxin = int((report_df["toxinpred_verdict"] == "Toxin").sum())
+    n_non_toxin = int((report_df["toxinpred_verdict"] == "Non-Toxin").sum())
+    print(f"\nToxicity summary: {n_non_toxin} non-toxic / {n_toxin} potentially toxic.")

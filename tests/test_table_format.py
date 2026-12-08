@@ -1,32 +1,32 @@
-"""Tests del helper compartido de formateo de tablas (src/utils/table_format.py)."""
+"""Tests of the shared table formatting helper (src/utils/table_format.py)."""
 
 from src.utils.table_format import Column, print_fixed_width_table
 
 
-def test_print_fixed_width_table_alinea_columnas(capsys):
+def test_print_fixed_width_table_aligns_the_columns(capsys):
     columns = [
-        Column("Nombre", lambda r: r["nombre"], 10, "<"),
-        Column("Edad", lambda r: str(r["edad"]), 5, ">"),
+        Column("Name", lambda r: r["name"], 10, "<"),
+        Column("Age", lambda r: str(r["age"]), 5, ">"),
     ]
-    rows = [{"nombre": "Ana", "edad": 30}, {"nombre": "Bartolo", "edad": 5}]
+    rows = [{"name": "Ann", "age": 30}, {"name": "Bartholomew", "age": 5}]
 
     print_fixed_width_table(rows, columns)
 
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == f"{'Nombre':<10}{'Edad':>5}"
+    assert out[0] == f"{'Name':<10}{'Age':>5}"
     assert out[1] == "-" * len(out[0])
-    assert out[2] == f"{'Ana':<10}{'30':>5}"
-    assert out[3] == f"{'Bartolo':<10}{'5':>5}"
+    assert out[2] == f"{'Ann':<10}{'30':>5}"
+    assert out[3] == f"{'Bartholomew':<10}{'5':>5}"
 
 
 def test_print_fixed_width_table_width_cero_no_agrega_padding(capsys):
-    columns = [Column("Texto", lambda r: r, 0, "<")]
-    print_fixed_width_table(["hola"], columns)
+    columns = [Column("Text", lambda r: r, 0, "<")]
+    print_fixed_width_table(["hello"], columns)
     out = capsys.readouterr().out.splitlines()
-    assert out[2] == "hola"
+    assert out[2] == "hello"
 
 
-def test_print_fixed_width_table_prefix_se_imprime_antes_de_la_columna(capsys):
+def test_print_fixed_width_table_prefix_is_printed_before_the_column(capsys):
     columns = [
         Column("A", lambda r: "x", 3, "<"),
         Column("B", lambda r: "y", 3, "<", prefix="  "),

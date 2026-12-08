@@ -73,10 +73,10 @@ PDB regardless.
    transparency, the regions it would have called in isolation with its own
    threshold (printed to the console and written to the per-engine
    `*_epitopes.csv` files), but those regions do not build the fused result.
-   The `origen` column records the engines that contributed to the fused
+   The `origin` column records the engines that contributed to the fused
    signal, abbreviated and joined by `'+'`: `Bp` (BepiPred), `Ed` (EpiDope),
    `Dt` (DiscoTope-3.0), `Sn` (ScanNet). Because every active engine
-   contributes to every residue, `origen` is identical for all regions of a
+   contributes to every residue, `origin` is identical for all regions of a
    given run.
 
    **Top-up and reserve.** An antigen with a globally weak signal may not
@@ -128,31 +128,31 @@ PDB regardless.
    venv/weights already installed for the Scipion plugin
    `scipion-chem-tmbed` (sibling repo, same ProtT5-XL-U50 encoder
    as StackGlyEmbed), without importing code from that plugin (it depends on
-   `pwchem`). Its own report: `<nombre>_tmbed_regions.csv` (detected
-   regions) and `<nombre>_union_epitopes_masked.csv` (the annotated result
+   `pwchem`). Its own report: `<name>_tmbed_regions.csv` (detected
+   regions) and `<name>_union_epitopes_masked.csv` (the annotated result
    that feeds Phase 4; the file name is retained for backward compatibility
    even though nothing is removed from it).
 4. **Tolerance filter.** Local BLASTp against the human proteome, with an
    E-value selected dynamically by peptide length (lax for
    short peptides, strict for complete domains/proteins), discarding
-   peptides with high homology (`status = 'Autoinmunidad'`, threshold
-   `BLAST_IDENTITY_THRESHOLD`, 75% by default). The resulting `'Segura'`
+   peptides with high homology (`status = 'Autoimmunity'`, threshold
+   `BLAST_IDENTITY_THRESHOLD`, 75% by default). The resulting `'Safe'`
    peptides feed, in parallel and without depending on each other, **all** the
    following phases (4b, 4c, 5, 5b, 6). None of them discards candidates
    from another.
 4b. **Allergenicity.** AlgPred 2.0 executed locally
-   (`src/engines/algpred_engine.py`) on each `'Segura'` peptide.
+   (`src/engines/algpred_engine.py`) on each `'Safe'` peptide.
    Purely informative: a safety signal of the sequence itself
    (potential IgE-mediated type I reaction), it does not condition any other
-   phase. Its own report: `<nombre>_alergenicidad_report.csv`.
+   phase. Its own report: `<name>_allergenicity_report.csv`.
 4c. **N-glycosylation.** StackGlyEmbed executed locally
    (`src/engines/stackglyembed_engine.py`), an already trained ProteinBERT + ESM-2 650M +
    ProtT5 stack. The original repo does not ship a scanner of candidate
-   sites: this pipeline internally scans each `'Segura'` peptide
+   sites: this pipeline internally scans each `'Safe'` peptide
    looking for the canonical N-X-[S/T] sequon (X ≠ Proline, including overlapping
    sequons) and evaluates each site found; peptides without any sequon are
    skipped (they produce no row). Just as informative as 4b. Its own report:
-   `<nombre>_glicosilacion_report.csv`.
+   `<name>_glycosylation_report.csv`.
 5. **T-helper promiscuity (MHC-II).** NetMHCIIpan-4.3 executed locally
    against a panel of 27 IEDB reference HLA-DR/DQ/DP alleles
    (`IEDB_REFERENCE_PANEL`). Each peptide is routed according to its length:
@@ -172,7 +172,7 @@ PDB regardless.
    pipeline **discards inverted alleles completely** before
    computing anything: they do not count towards promiscuity nor can they be the
    "winning" allele that determines the reported 9 aa core. A peptide is
-   approved (`'Candidato Valido'`) only if it classifies as a strong binder
+   approved (`'Valid Candidate'`) only if it classifies as a strong binder
    or weak binder (SB/WB, NetMHCIIpan default %Rank thresholds) in at
    least `NETMHCIIPAN_MIN_PROMISCUOUS_ALLELES` (3 by default) alleles
    **in normal orientation** of the panel.
@@ -208,12 +208,12 @@ PDB regardless.
    if the proteasome does not cleave there. It is an informative column
    (`netcleave_c_term_match`/`netcleave_c_term_score`), not a filter: the
    NetMHCpan verdict remains the only acceptance criterion.
-   Its own report: `<nombre>_candidatos_finales_mhc1.csv`.
+   Its own report: `<name>_final_candidates_mhc1.csv`.
 6. **Cross-reference with known bnAbs.** LANL HIV Molecular Immunology Database +
    CATNAP, executed locally on already downloaded CSVs
    (`src/engines/lanl_catnap_engine.py`), without any subprocess (pure
    pandas). It replaces bNAber, whose domain is no longer available. It cross-references each
-   `'Segura'` peptide against the known linear epitopes of broadly
+   `'Safe'` peptide against the known linear epitopes of broadly
    neutralizing antibodies (substring matching, configurable minimum
    threshold, `LANL_CATNAP_MIN_OVERLAP`, 6 aa by default) and appends
    neutralization potency (IC50, number of viruses in the panel) from CATNAP
@@ -222,10 +222,10 @@ PDB regardless.
    Env family. An empty report is the expected result for any other
    protein, not a failure. It does not align to HXB2 coordinates nor capture
    conformational epitopes (out of scope for a sequence-based cross-reference).
-   Its own report: `<nombre>_bnab_crossref.csv`.
+   Its own report: `<name>_bnab_crossref.csv`.
 6b. **Conservation against a reference panel (OPTIONAL).**
    (`src/engines/conservation_engine.py`). It only runs if
-   `--panel-conservacion <fasta>` is passed (an unindexed multi-FASTA with other
+   `--conservation-panel <fasta>` is passed (an unindexed multi-FASTA with other
    strains/clades/variants of the same pathogen; it is indexed once with
    `makeblastdb` and cached locally by content hash). Unlike
    Phase 6, if the flag is not passed this phase is **skipped
@@ -239,11 +239,11 @@ PDB regardless.
    It reuses the Phase 4 BLASTp execution (same dynamic selection of
    `-task`/E-value by length) without duplicating it. Purely informative,
    like Phase 6: it does not discard any candidate. Its own report:
-   `<nombre>_conservacion_report.csv`.
+   `<name>_conservation_report.csv`.
 6c. **Regions with documented protection/neutralization (IEDB).**
    (`src/engines/iedb_engine.py`). A generalization of Phase 6 (LANL/CATNAP,
    specific to HIV Env) to **any studied pathogen**: it cross-references each
-   `'Segura'` peptide against a local subset of IEDB (B-cell bulk
+   `'Safe'` peptide against a local subset of IEDB (B-cell bulk
    export, 3429 records / 561 distinct organisms, already filtered by
    `Response measured` in {neutralization, protection} and `Qualitative
    Measure` = Positive*) by the same substring overlap mechanism
@@ -253,15 +253,15 @@ PDB regardless.
    flag): the filtered CSV already lives in `reference_db/iedb/`. It only applies to
    B-cell candidates (not HTL/CTL; IEDB here is specifically antibody
    assays, a different mechanism from MHC presentation). Purely
-   informative. Its own report: `<nombre>_iedb_crossref.csv`.
+   informative. Its own report: `<name>_iedb_crossref.csv`.
 7. **Automatic assembly of the multi-epitope construct.**
    (`src/engines/construct_assembly.py`, pure logic, without subprocess;
    Phase 6b has already run before and delivers the computed result).
    It selects the best `CONSTRUCT_TOP_N_PER_CLASS` candidates (3 by
-   default) of each class, **B-cell** (`'Segura'` peptides that are also
-   `Non-Allergen` in Phase 4b, ranked by the best available `{motor}_score`),
-   **HTL** (`'Candidato Valido'` from Phase 5, collapsed by
-   `core_9aa`) and **CTL** (`'Candidato Valido'` from Phase 5b, collapsed by
+   default) of each class, **B-cell** (`'Safe'` peptides that are also
+   `Non-Allergen` in Phase 4b, ranked by the best available `{engine}_score`),
+   **HTL** (`'Valid Candidate'` from Phase 5, collapsed by
+   `core_9aa`) and **CTL** (`'Valid Candidate'` from Phase 5b, collapsed by
    `core_9aa`, prioritizing `netcleave_c_term_match == True`), and
    concatenates them with the standard linkers of the multi-epitope vaccine
    design field: `AAY` intra-CTL (proteasome cleavage site),
@@ -269,7 +269,7 @@ PDB regardless.
    al. 2002), `KK` intra-B-cell. **N-glycosylation is NO longer an exclusion
    criterion** (Phase 4c) in any class: `glycosylated` is annotated per candidate
    (antibodies against glycosylated regions have been described), without
-   discarding. If `--panel-conservacion` was passed, `conservation_pct` is also
+   discarding. If `--conservation-panel` was passed, `conservation_pct` is also
    annotated (Phase 6b). B-cell candidates are additionally annotated with
    `documented_region` (Phase 6c, IEDB). None of the three annotations
    changes the top-N selection yet.
@@ -287,8 +287,8 @@ PDB regardless.
    (which is still used to deduplicate overlapping candidates).
    Overlapping epitopes of the SAME class are already merged in Phase 3 (annotated
    union); between different classes they are deliberately NOT merged (it would break
-   the semantics of the linkers). It generates `<nombre>_constructo.fasta` and
-   `<nombre>_constructo_metadata.csv` (100% traceability: one row per
+   the semantics of the linkers). It generates `<name>_construct.fasta` and
+   `<name>_construct_metadata.csv` (100% traceability: one row per
    segment (epitope or linker), with its position in the construct, source accession/
    position and the score that drove the selection).
 8. **Check of the assembled construct.** 4 independent engines
@@ -308,7 +308,7 @@ PDB regardless.
      confirms that the construct does NOT have a predicted N-terminal signal
      peptide (expected for a synthetic fusion construct).
    All 4 are informative, none filters or aborts the pipeline. Combined
-   report: `<nombre>_constructo_chequeo.csv`.
+   report: `<name>_construct_check.csv`.
 
 All intermediate results and the final report are saved in
 `outputs/`.
@@ -317,10 +317,10 @@ All intermediate results and the final report are saved in
 
 Phases 3b/4/4b/4c/5/5b/6/6b/6c/7/8 are auto-cached by content hash of their input
 (the same mechanism Phase 2 already used for its raw scores): each one
-saves a `<archivo>.inputhash` sidecar next to its final CSV. If you relaunch
+saves a `<file>.inputhash` sidecar next to its final CSV. If you relaunch
 `pipeline.py` with the **same** `--input` and the **same** parameters (identity
 threshold, extra alleles, etc.), each already completed phase is detected and
-skipped ("`[Fase X] Checkpoint detectado...`" in the console) instead of
+skipped ("`[Phase X] Checkpoint found...`" in the console) instead of
 recomputing everything from the beginning. This is useful if a long run is interrupted
 halfway (e.g. by an OOM in a heavy phase such as 4c/StackGlyEmbed,
 which loads 3 large models). Changing any parameter that affects the
@@ -354,7 +354,7 @@ yourself from:
 **b) Place it at the project root** so that it ends up like this:
 
 ```
-<raiz-del-proyecto>/
+<project-root>/
 └── bepipred-3.0b.src/
     └── BepiPred3_src/
         ├── bepipred3_CLI.py
@@ -433,11 +433,11 @@ location, point the pipeline there with one of these environment variables (in
 order of precedence):
 
 ```bash
-export EPIDOPE_BIN=/ruta/al/ejecutable/epidope       # full conda bypass
+export EPIDOPE_BIN=/path/to/epidope/executable       # full conda bypass
 # or
-export EPIDOPE_CONDA_ENV=mi-entorno-epidope           # by environment name
+export EPIDOPE_CONDA_ENV=my-epidope-env           # by environment name
 # or
-export EPIDOPE_CONDA_PREFIX=/ruta/a/.conda-epidope     # by path prefix (default)
+export EPIDOPE_CONDA_PREFIX=/path/to/.conda-epidope     # by path prefix (default)
 ```
 
 If the environment is not installed, Phase 2 stops with a clear message
@@ -477,7 +477,7 @@ path from the environment variable `BLAST_HUMAN_DB` (by default
 location:
 
 ```bash
-export BLAST_HUMAN_DB=/ruta/a/tu/base_de_datos
+export BLAST_HUMAN_DB=/path/to/your/database
 ```
 
 If `blastp` is not on the `PATH` or the configured database does not exist,
@@ -499,7 +499,7 @@ side effect: a very short fragment (5-6 aa) 100% identical inside
 a peptide of 9-30 aa is statistically expected *by pure chance* against
 the complete human proteome (~11M residues), not a real homology.
 Without filtering this, almost any short peptide was rejected for
-"Autoinmunidad" regardless of its origin. A
+"Autoimmunity" regardless of its origin. A
 hit only counts towards `max_pident` if its alignment covers at least
 `BLAST_MIN_QUERY_COVERAGE` (90% by default) of the length of the queried
 peptide.
@@ -518,13 +518,13 @@ requires an academic licence and manual download, the same pattern as BepiPred.
 **b) Installation.**
 ```bash
 tar -xvf netMHCIIpan-4.3.Linux.tar.gz
-mv netMHCIIpan-4.3 /ruta/al/proyecto/netMHCIIpan-4.3
+mv netMHCIIpan-4.3 /path/to/project/netMHCIIpan-4.3
 ```
 Edit the `NMHOME` line at the start of the `netMHCIIpan-4.3/netMHCIIpan` script
 with the absolute installation path (a mandatory manual step according to DTU's own
 instructions, it cannot be resolved by an environment variable):
 ```tcsh
-setenv NMHOME /ruta/absoluta/al/proyecto/netMHCIIpan-4.3
+setenv NMHOME /absolute/path/to/project/netMHCIIpan-4.3
 ```
 
 **c) System dependency.** The `netMHCIIpan` script is a wrapper in
@@ -597,7 +597,7 @@ environment automatically and uses the `venv` runtime instead of the default
 directly without going through `run.sh`:
 
 ```bash
-export SCANNET_PYTHON_BIN=$HOME/miniconda3/envs/mi_entorno/bin/python
+export SCANNET_PYTHON_BIN=$HOME/miniconda3/envs/my_env/bin/python
 export SCANNET_RUNTIME=venv   # default is 'docker' (see below)
 ```
 
@@ -632,7 +632,7 @@ academic licence and manual download pattern as NetMHCIIpan-4.3.
 **b) Installation.**
 ```bash
 tar -xvf netMHCpan-4.2.Linux.tar.gz
-mv netMHCpan-4.2 /ruta/al/proyecto/netMHCpan-4.2
+mv netMHCpan-4.2 /path/to/project/netMHCpan-4.2
 ```
 Edit the `NMHOME` line at the start of the `netMHCpan-4.2/netMHCpan` script with the
 absolute installation path, just as in NetMHCIIpan-4.3 (Section 5b).
@@ -754,7 +754,7 @@ mkdir -p reference_db/lanl_immunology reference_db/catnap
 
 # CATNAP (neutralization, antibodies):
 # https://www.hiv.lanl.gov/components/sequence/HIV/neutralization/download_db.comp
-# -> export as reference_db/catnap/abs_<fecha>.txt
+# -> export as reference_db/catnap/abs_<date>.txt
 ```
 
 Environment variables: `LANL_AB_ALL_PATH`, `CATNAP_ABS_PATH`,
@@ -804,7 +804,7 @@ default as `toxinpred2` itself), `TOXINPRED2_MODEL` (1 by default).
 > does not lose the fix. No extra installation step is needed.
 >
 > The default is still `1` **on purpose**: enabling 2 adds three
-> columns to `*_constructo_chequeo.csv` and changes the meaning of
+> columns to `*_construct_check.csv` and changes the meaning of
 > `toxinpred_score` (it becomes `Hybrid Score`), so it forces a re-run of
 > the validation panel.
 
@@ -938,12 +938,12 @@ substring overlap threshold, 6 aa by default, the same criterion as
 
 Without any software installation: it is a flat CSV of 50 rows (one per allele of
 `NETMHCPAN_REFERENCE_PANEL`/`IEDB_REFERENCE_PANEL`), queried with pure
-pandas. `n_alelos_promiscuos` (Phase 5/5b) counts alleles equally without weighting
+pandas. `n_alleles_promiscuous` (Phase 5/5b) counts alleles equally without weighting
 by how frequent each one is in a real population. `population_coverage_pct`
 does weight them, via the same base methodology as the IEDB Population
 Coverage tool (Bui et al. 2006, see the full docstring of
 `src/engines/population_coverage.py`). Purely informative, it never changes
-the `'Candidato Valido'` verdict.
+the `'Valid Candidate'` verdict.
 
 ```bash
 mkdir -p reference_db/allele_frequencies
@@ -967,7 +967,7 @@ per-candidate calculation instead of assuming frequency 0. Re-run the script if
 Environment variable: `ALLELE_FREQUENCY_PATH` (default:
 `reference_db/allele_frequencies/world_pooled_afnd.csv`). Empty or a missing
 file disables the annotation without breaking anything, the same pattern as
-`--panel-conservacion`.
+`--conservation-panel`.
 
 ## Usage
 
@@ -981,12 +981,12 @@ environment variables of Sections 2-7).
 
 ```bash
 # Place your FASTA file(s) in inputs/ (multi-record is supported), then:
-./run.sh --input inputs/secuencia.fasta
+./run.sh --input inputs/sequence.fasta
 
 # Structure input (Paths 2/3, requires DiscoTope-3.0/ScanNet installed,
 # see Sections 6 and 7). The file type is detected automatically:
-./run.sh --input inputs/estructura.pdb --pdb-mode structure_only
-./run.sh --input inputs/estructura.pdb
+./run.sh --input inputs/structure.pdb --pdb-mode structure_only
+./run.sh --input inputs/structure.pdb
 # Without --pdb-mode, Settings.PDB_PROCESSING_MODE is used (default 'structure_and_sequence'),
 # so the second line above already runs the 4 engines without needing the flag.
 
@@ -994,14 +994,14 @@ environment variables of Sections 2-7).
 # by default, without needing to specify anything. To append extra allele(s)
 # (NetMHCIIpan format, comma-separated WITHOUT spaces; the format is validated
 # immediately, before running any phase):
-./run.sh --input inputs/secuencia.fasta \
-    --alelo-extra "DRB1_1602,HLA-DQA10501-DQB10201"
+./run.sh --input inputs/sequence.fasta \
+    --extra-allele "DRB1_1602,HLA-DQA10501-DQB10201"
 
 # The per-engine Phase 3 thresholds/minimum lengths are INFORMATIONAL only:
 # they no longer decide which regions survive (that is the calibrated
 # threshold of the fused signal, see score_fusion.py). They still control
 # what each engine reports in isolation, printed and written per engine:
-./run.sh --input inputs/secuencia.fasta \
+./run.sh --input inputs/sequence.fasta \
     --bepipred-threshold 0.1512 --bepipred-min-length 9 \
     --epidope-threshold 0.818 --epidope-min-length 9 \
     --discotope-threshold 0.90 --discotope-min-length 9 \
@@ -1010,13 +1010,13 @@ environment variables of Sections 2-7).
 # isolated report uses an ADAPTIVE percentile threshold, computed per
 # accession (ScanNet does not publish an official absolute threshold, unlike
 # DiscoTope-3.0). To force a fixed value instead of the adaptive one:
-./run.sh --input inputs/estructura.pdb --scannet-threshold 0.15
+./run.sh --input inputs/structure.pdb --scannet-threshold 0.15
 
 # Phase 6b (OPTIONAL): annotates conservation breadth against a local panel
 # of other strains/clades/variants of the same pathogen (without this flag, the
 # phase is skipped completely, without invoking blastp/makeblastdb):
-./run.sh --input inputs/secuencia.fasta \
-    --panel-conservacion reference_db/hiv_clade_panel.fasta
+./run.sh --input inputs/sequence.fasta \
+    --conservation-panel reference_db/hiv_clade_panel.fasta
 ```
 
 Run `python pipeline.py --help` (or `./run.sh --help`) to see all available flags
@@ -1035,9 +1035,9 @@ so as not to read them as one continuous list.
 Phase 3b, in addition to the table of detected transmembrane/signal-peptide/
 intracellular regions, also prints which regions of the annotated
 union were discarded for overlapping with them
-(`accession`/`start`/`end`/`tipo`), where applicable.
+(`accession`/`start`/`end`/`type`), where applicable.
 
-Phase 6 wraps the `Secuencia` column every 40 characters instead of
+Phase 6 wraps the `Sequence` column every 40 characters instead of
 stretching the table across the width (a candidate HIV Env peptide can be 70+
 aa). The stretch that matches the bnAb epitope is highlighted in yellow. The
 antibody/domain names are shortened semantically (never a word
@@ -1050,55 +1050,55 @@ the Phase 7 table).
 
 ### Files generated in `outputs/`
 
-`<nombre>` is the name of the input file without its extension (`--input`).
+`<name>` is the name of the input file without its extension (`--input`).
 
 | File | Phase | Contents |
 |---|---|---|
-| `<nombre>_clean.fasta` | 1 | (Path 1) Sanitized FASTA sent to the following phases |
-| `<nombre>_derived.fasta` | 1.5 | (Paths 2/3) Canonical ATMSEQ FASTA derived from the structure |
-| `<nombre>_chain_<cadena>.pdb` | 1.5 | (Paths 2/3) Single-chain PDB (the chosen one), the real input of the structural engines |
-| `<nombre>_position_mapping.csv` | 1.5 | (Paths 2/3) Derived PDB↔FASTA position mapping |
-| `<nombre>_bepipred_raw.csv` | 2 | Raw per-residue scores from BepiPred-3.0 (cache) |
-| `<nombre>_epidope_raw.csv` | 2 | Raw per-residue scores from EpiDope (cache) |
-| `<nombre>_discotope_raw.csv` | 2 | Raw per-residue scores from DiscoTope-3.0 (cache) |
-| `<nombre>_scannet_raw.csv` | 2 | Raw per-residue scores from ScanNet (cache) |
-| `<nombre>_bepipred_epitopes.csv` | 3 | Epitope regions mapped locally (BepiPred-3.0) |
-| `<nombre>_epidope_epitopes.csv` | 3 | Epitope regions mapped locally (EpiDope) |
-| `<nombre>_discotope_epitopes.csv` | 3 | Epitope regions mapped locally (DiscoTope-3.0) |
-| `<nombre>_scannet_epitopes.csv` | 3 | Epitope regions mapped locally (ScanNet) |
-| `<nombre>_union_epitopes.csv` | 3 | Regions extracted from the fused signal (`origen`/`fused_score`/`candidate_source`/`fallback` columns), the input of Phase 3b |
-| `<nombre>_tmbed_raw.pred` | 3b | Raw TMbed output (3-line-per-protein format), for traceability |
-| `<nombre>_tmbed_regions.csv` | 3b | Detected transmembrane/signal-peptide/intracellular regions (`accession`/`start`/`end`/`type`) |
-| `<nombre>_union_epitopes_masked.csv` | 3b | Same regions annotated with `tmbed_masked`/`tmbed_mask_type`; nothing is removed, all rows feed Phase 4 (file name retained for backward compatibility) |
-| `<nombre>_blast_report.csv` | 4 | Tolerance verdict (Segura / Autoinmunidad) per region |
-| `<nombre>_algpred_raw.csv` | 4b | Raw AlgPred 2.0 output, for traceability |
-| `<nombre>_alergenicidad_report.csv` | 4b | Allergenicity verdict (Allergen / Non-Allergen) per `'Segura'` peptide |
-| `<nombre>_stackglyembed_features.csv` | 4c | Raw StackGlyEmbed features (ProteinBERT+ESM-2+ProtT5), for traceability |
-| `<nombre>_stackglyembed_raw.csv` | 4c | Raw StackGlyEmbed prediction (0/1 + probability), for traceability |
-| `<nombre>_glicosilacion_report.csv` | 4c | N-glycosylation verdict (Glicosilado / No glicosilado) per candidate sequon |
-| `<nombre>_netmhciipan_raw_peptide_mode.xls` | 5 | Raw NetMHCIIpan-4.3 output, exact peptide mode (`<= 40` aa), for traceability. Only generated if there was at least one peptide in that range |
-| `<nombre>_netmhciipan_raw_protein_mode.xls` | 5 | Raw NetMHCIIpan-4.3 output, protein/sliding-window mode (`> 40` aa), for traceability. Only generated if there was at least one fragment in that range |
-| `<nombre>_candidatos_finales.csv` | 5 | **Final MHC-II report** (see format below) |
-| `<nombre>_netmhcpan_raw_peptide_mode.xls` / `_protein_mode.xls` | 5b | Raw NetMHCpan-4.2 output, same criterion as NetMHCIIpan |
-| `<nombre>_netcleave_raw.csv` | 5b | Raw NetCleave output (all evaluated cleavage windows, not just those that match) |
-| `<nombre>_candidatos_finales_mhc1.csv` | 5b | **Final MHC-I report**, with `netcleave_c_term_match`/`netcleave_c_term_score` annotation |
-| `<nombre>_bnab_crossref.csv` | 6 | Cross-reference with known bnAb epitopes (empty if the input is not HIV Env, which is the expected result) |
-| `<nombre>_conservacion_report.csv` | 6b | **Only if `--panel-conservacion` was passed**: conservation breadth (`block`/`sequence`/`n_panel_matches`/`n_panel_total`/`conservation_pct`) per B-cell/HTL/CTL candidate |
-| `<nombre>_iedb_crossref.csv` | 6c | Cross-reference with IEDB regions of documented protection/neutralization, any pathogen (empty is a valid result, not a failure) |
-| `<nombre>_constructo.fasta` | 7 | Sequence of the assembled multi-epitope construct |
-| `<nombre>_constructo_metadata.csv` | 7 | 100% traceability: one row per segment (epitope or linker), position in the construct, source accession/position, score that drove the selection |
-| `<nombre>_constructo_algpred_raw.csv` | 8 | Raw AlgPred2 output on the construct |
-| `<nombre>_constructo_toxinpred_raw.csv` | 8 | Raw ToxinPred2 output on the construct |
-| `<nombre>_constructo_iapred_raw.csv` | 8 | Raw IApred output on the construct |
-| `<nombre>_constructo_signalp_raw.txt` | 8 | Raw SignalP-6.0 output on the construct |
-| `<nombre>_constructo_chequeo.csv` | 8 | **Combined construct report**: allergenicity + toxicity + intrinsic antigenicity + signal peptide |
-| `<archivo>.inputhash` | 3b/4/4b/4c/5/5b/6/6b/7/8 | Checkpointing sidecar (hash of that phase's input), see "Checkpointing" above |
+| `<name>_clean.fasta` | 1 | (Path 1) Sanitized FASTA sent to the following phases |
+| `<name>_derived.fasta` | 1.5 | (Paths 2/3) Canonical ATMSEQ FASTA derived from the structure |
+| `<name>_chain_<chain>.pdb` | 1.5 | (Paths 2/3) Single-chain PDB (the chosen one), the real input of the structural engines |
+| `<name>_position_mapping.csv` | 1.5 | (Paths 2/3) Derived PDB↔FASTA position mapping |
+| `<name>_bepipred_raw.csv` | 2 | Raw per-residue scores from BepiPred-3.0 (cache) |
+| `<name>_epidope_raw.csv` | 2 | Raw per-residue scores from EpiDope (cache) |
+| `<name>_discotope_raw.csv` | 2 | Raw per-residue scores from DiscoTope-3.0 (cache) |
+| `<name>_scannet_raw.csv` | 2 | Raw per-residue scores from ScanNet (cache) |
+| `<name>_bepipred_epitopes.csv` | 3 | Epitope regions mapped locally (BepiPred-3.0) |
+| `<name>_epidope_epitopes.csv` | 3 | Epitope regions mapped locally (EpiDope) |
+| `<name>_discotope_epitopes.csv` | 3 | Epitope regions mapped locally (DiscoTope-3.0) |
+| `<name>_scannet_epitopes.csv` | 3 | Epitope regions mapped locally (ScanNet) |
+| `<name>_union_epitopes.csv` | 3 | Regions extracted from the fused signal (`origin`/`fused_score`/`candidate_source`/`fallback` columns), the input of Phase 3b |
+| `<name>_tmbed_raw.pred` | 3b | Raw TMbed output (3-line-per-protein format), for traceability |
+| `<name>_tmbed_regions.csv` | 3b | Detected transmembrane/signal-peptide/intracellular regions (`accession`/`start`/`end`/`type`) |
+| `<name>_union_epitopes_masked.csv` | 3b | Same regions annotated with `tmbed_masked`/`tmbed_mask_type`; nothing is removed, all rows feed Phase 4 (file name retained for backward compatibility) |
+| `<name>_blast_report.csv` | 4 | Tolerance verdict (Safe / Autoimmunity) per region |
+| `<name>_algpred_raw.csv` | 4b | Raw AlgPred 2.0 output, for traceability |
+| `<name>_allergenicity_report.csv` | 4b | Allergenicity verdict (Allergen / Non-Allergen) per `'Safe'` peptide |
+| `<name>_stackglyembed_features.csv` | 4c | Raw StackGlyEmbed features (ProteinBERT+ESM-2+ProtT5), for traceability |
+| `<name>_stackglyembed_raw.csv` | 4c | Raw StackGlyEmbed prediction (0/1 + probability), for traceability |
+| `<name>_glycosylation_report.csv` | 4c | N-glycosylation verdict (Glycosylated / Not glycosylated) per candidate sequon |
+| `<name>_netmhciipan_raw_peptide_mode.xls` | 5 | Raw NetMHCIIpan-4.3 output, exact peptide mode (`<= 40` aa), for traceability. Only generated if there was at least one peptide in that range |
+| `<name>_netmhciipan_raw_protein_mode.xls` | 5 | Raw NetMHCIIpan-4.3 output, protein/sliding-window mode (`> 40` aa), for traceability. Only generated if there was at least one fragment in that range |
+| `<name>_final_candidates.csv` | 5 | **Final MHC-II report** (see format below) |
+| `<name>_netmhcpan_raw_peptide_mode.xls` / `_protein_mode.xls` | 5b | Raw NetMHCpan-4.2 output, same criterion as NetMHCIIpan |
+| `<name>_netcleave_raw.csv` | 5b | Raw NetCleave output (all evaluated cleavage windows, not just those that match) |
+| `<name>_final_candidates_mhc1.csv` | 5b | **Final MHC-I report**, with `netcleave_c_term_match`/`netcleave_c_term_score` annotation |
+| `<name>_bnab_crossref.csv` | 6 | Cross-reference with known bnAb epitopes (empty if the input is not HIV Env, which is the expected result) |
+| `<name>_conservation_report.csv` | 6b | **Only if `--conservation-panel` was passed**: conservation breadth (`block`/`sequence`/`n_panel_matches`/`n_panel_total`/`conservation_pct`) per B-cell/HTL/CTL candidate |
+| `<name>_iedb_crossref.csv` | 6c | Cross-reference with IEDB regions of documented protection/neutralization, any pathogen (empty is a valid result, not a failure) |
+| `<name>_construct.fasta` | 7 | Sequence of the assembled multi-epitope construct |
+| `<name>_construct_metadata.csv` | 7 | 100% traceability: one row per segment (epitope or linker), position in the construct, source accession/position, score that drove the selection |
+| `<name>_construct_algpred_raw.csv` | 8 | Raw AlgPred2 output on the construct |
+| `<name>_construct_toxinpred_raw.csv` | 8 | Raw ToxinPred2 output on the construct |
+| `<name>_construct_iapred_raw.csv` | 8 | Raw IApred output on the construct |
+| `<name>_construct_signalp_raw.txt` | 8 | Raw SignalP-6.0 output on the construct |
+| `<name>_construct_check.csv` | 8 | **Combined construct report**: allergenicity + toxicity + intrinsic antigenicity + signal peptide |
+| `<file>.inputhash` | 3b/4/4b/4c/5/5b/6/6b/7/8 | Checkpointing sidecar (hash of that phase's input), see "Checkpointing" above |
 
-### Format of `<nombre>_candidatos_finales.csv`
+### Format of `<name>_final_candidates.csv`
 
 This is the output of Phase 5 after the cross-reference with Phase 3/4 (traceback) and the
 deduplication of redundant windows: it only contains candidates with
-`veredicto == 'Candidato Valido'`, already enriched with their region of origin.
+`verdict == 'Valid Candidate'`, already enriched with their region of origin.
 
 | Column | Meaning |
 |---|---|
@@ -1106,34 +1106,34 @@ deduplication of redundant windows: it only contains candidates with
 | `sequence_f5` | Peptide/window evaluated by NetMHCIIpan (the complete peptide in exact mode, or the winning 15 aa window in protein mode) |
 | `core_9aa` | 9 aa binding core of the allele with the best %Rank **in normal orientation** (inverted alleles never determine this value) |
 | `start` / `end` | Absolute coordinates in the source protein (1-indexed), recomputed by traceback against the Phase 3/4 region |
-| `origen` | Engines that contributed to the fused Phase 3 signal, abbreviated (`Bp`/`Ed`/`Dt`/`Sn`) and joined by `'+'`. Since every active engine contributes to every residue, it is identical for all rows of a run (e.g. `'Bp+Ed'` on Path 1, `'Bp+Ed+Dt+Sn'` on Path 3) |
-| `n_alelos_promiscuos` | How many alleles of the panel (out of 27, or more if you used `--alelo-extra`) classify the peptide as SB/WB **in normal orientation**. This number decides the verdict |
-| `n_alelos_evaluados` | Total size of the evaluated panel |
+| `origin` | Engines that contributed to the fused Phase 3 signal, abbreviated (`Bp`/`Ed`/`Dt`/`Sn`) and joined by `'+'`. Since every active engine contributes to every residue, it is identical for all rows of a run (e.g. `'Bp+Ed'` on Path 1, `'Bp+Ed+Dt+Sn'` on Path 3) |
+| `n_alleles_promiscuous` | How many alleles of the panel (out of 27, or more if you used `--extra-allele`) classify the peptide as SB/WB **in normal orientation**. This number decides the verdict |
+| `n_alleles_evaluated` | Total size of the evaluated panel |
 | `min_rank_el` | Best (lowest) %Rank among the alleles in normal orientation |
-| `<motor>_score` | One column per engine active in that run (e.g. `bepipred_score`, `discotope_score`, ...): that engine's mean NORMALIZED score over the region (the per-engine component of the fused signal, not the raw score) |
+| `<engine>_score` | One column per engine active in that run (e.g. `bepipred_score`, `discotope_score`, ...): that engine's mean NORMALIZED score over the region (the per-engine component of the fused signal, not the raw score) |
 
-`<nombre>_candidatos_finales_mhc1.csv` (Phase 5b) has the same format
+`<name>_final_candidates_mhc1.csv` (Phase 5b) has the same format
 (the MHC-I analogue: `NETMHCPAN_REFERENCE_PANEL` instead of the MHC-II panel,
 its own %Rank thresholds), plus two exclusive columns:
 `netcleave_c_term_match` (bool, is there an EXACT predicted proteasomal cleavage at
 the residue immediately after the binding core?) and
 `netcleave_c_term_score` (raw score of that cleavage, `NA` if there was no match).
 
-### Format of `<nombre>_constructo_metadata.csv` and `<nombre>_constructo_chequeo.csv`
+### Format of `<name>_construct_metadata.csv` and `<name>_construct_check.csv`
 
-`_constructo_metadata.csv` (Phase 7) has one row per SEGMENT of the
+`_construct_metadata.csv` (Phase 7) has one row per SEGMENT of the
 construct (epitope or linker, in the order in which they appear): `block`
 (`'B-cell'`/`'HTL'`/`'CTL'`/`'Linker (...)'`/`'Adjuvante'`), `sequence`,
 `start`/`end` (1-indexed, the position inside the construct, not of the
 source protein), `source_accession`/`source_start`/`source_end`
 (`None` for linker segments) and `source_score_note` (a readable summary
 of the score that drove the selection of that epitope). Concatenating the
-`sequence` column in order reconstructs `<nombre>_constructo.fasta` exactly.
+`sequence` column in order reconstructs `<name>_construct.fasta` exactly.
 
-`_constructo_chequeo.csv` (Phase 8) has a single row (the complete
+`_construct_check.csv` (Phase 8) has a single row (the complete
 construct) with the columns of the 4 engines combined: `algpred_score`/
-`algpred_veredicto`, `toxinpred_score`/`toxinpred_veredicto`,
-`iapred_score`/`iapred_categoria`, `signalp_prediction`/
+`algpred_verdict`, `toxinpred_score`/`toxinpred_verdict`,
+`iapred_score`/`iapred_category`, `signalp_prediction`/
 `signalp_prob_other`/`signalp_prob_sp`/`signalp_cs_position`.
 
 ## Tests
@@ -1145,7 +1145,7 @@ extraction in Phase 3 (`test_score_fusion.py`; `test_consensus.py` still
 covers the superseded annotated-union mechanism), task/E-value selection in
 Phase 4, parsing of the NetMHCIIpan
 `.xls` and exclusion of inverted alleles, coordinate traceback,
-window deduplication and validation of `--alelo-extra`/`--pdb-mode`, without
+window deduplication and validation of `--extra-allele`/`--pdb-mode`, without
 depending on BepiPred, EpiDope, DiscoTope-3.0, ScanNet, BLAST+ or NetMHCIIpan
 being installed: it does not invoke any real subprocess (the integration tests of
 the 3 paths mock the 4 engines). The same criterion applies to Phases

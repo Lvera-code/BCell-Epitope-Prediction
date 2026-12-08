@@ -1,11 +1,11 @@
-"""Tests del alfabeto de compatibilidad con BepiPred/EpiDope (src/utils/fasta_parser.py).
+"""Tests of the BepiPred/EpiDope compatibility alphabet (src/utils/fasta_parser.py).
 
-Cubre `is_bepipred_compatible` (Camino 3: gate no-fatal para el FASTA
-derivado de una estructura) y confirma que `load_and_sanitize` (Camino 1:
-FASTA subido por el usuario) sigue rechazando no-canonicos de forma fatal,
-sin ningun cambio de comportamiento -- la alternativa de relajar
-CANONICAL_AMINOACIDS se descarto tras confirmar empiricamente que
-BepiPred-3.0 sigue rechazando 'X' (exit code 1) en su instalacion local real.
+It covers `is_bepipred_compatible` (Route 3: the non-fatal gate for the FASTA derived
+from a structure) and confirms that `load_and_sanitize` (Route 1: a FASTA uploaded by
+the user) still rejects non-canonical residues fatally, without any change of
+behaviour -- the alternative of relaxing CANONICAL_AMINOACIDS was dropped after
+confirming empirically that BepiPred-3.0 still rejects 'X' (exit code 1) in its real
+local installation.
 """
 
 import pytest
@@ -15,33 +15,33 @@ from src.utils.fasta_parser import CANONICAL_AMINOACIDS, is_bepipred_compatible,
 
 
 @pytest.mark.parametrize("residue", ["X", "B", "Z", "U", "O", "J", "-", "*"])
-def test_no_canonicos_marcan_incompatible_con_bepipred(residue):
+def test_non_canonical_residues_mark_it_incompatible_with_bepipred(residue):
     compatible, invalid = is_bepipred_compatible(f"MKT{residue}AYIAKQ")
     assert compatible is False
     assert invalid == [residue]
 
 
-def test_secuencia_100pct_canonica_es_compatible():
+def test_a_100pct_canonical_sequence_is_compatible():
     compatible, invalid = is_bepipred_compatible("MKTAYIAKQRQISFVKSHFSRQ")
     assert compatible is True
     assert invalid == []
 
 
-def test_reporta_todos_los_no_canonicos_unicos_y_ordenados():
+def test_it_reports_every_non_canonical_residue_unique_and_sorted():
     compatible, invalid = is_bepipred_compatible("MXKTBXAYU")
     assert compatible is False
     assert invalid == sorted({"X", "B", "U"})
 
 
-def test_canonical_aminoacidos_no_se_relajo():
-    # CANONICAL_AMINOACIDS debe seguir siendo exactamente los 20 estandar:
-    # la alternativa de ampliarlo a IUPAC extendido (X/B/Z/U/O) se descarto
-    # porque BepiPred-3.0 los rechaza igual (ver docstring del modulo).
+def test_canonical_amino_acids_were_not_relaxed():
+    # CANONICAL_AMINOACIDS must go on being exactly the 20 standard ones: the
+    # alternative of widening it to extended IUPAC (X/B/Z/U/O) was dropped because
+    # BepiPred-3.0 rejects them all the same (see the module docstring).
     assert CANONICAL_AMINOACIDS == set("ACDEFGHIKLMNPQRSTVWY")
 
 
-def test_load_and_sanitize_sigue_siendo_fatal_ante_no_canonicos(tmp_path):
-    # Camino 1 (FASTA subido por el usuario) no cambia de comportamiento.
+def test_load_and_sanitize_is_still_fatal_on_non_canonical_residues(tmp_path):
+    # Route 1 (a FASTA uploaded by the user) does not change behaviour.
     fasta_path = tmp_path / "bad.fasta"
     fasta_path.write_text(">ACC1\nMKTXAYIAKQ\n")
 

@@ -1,11 +1,10 @@
-"""Tests de la Fase 3b (src/engines/tmbed_engine.py): parseo del formato de 3 lineas
-por proteina de 'tmbed predict --out-format 1', colapsado de clases (incluida 'i',
-intracelular) en regiones de riesgo topologico, anotacion de solapamiento contra
-la union anotada (ya NO excluye filas, ver docstring del modulo)
--- incluyendo los casos de validacion PSMD7 (control negativo, proteina 100%
-citoplasmatica, que debe quedar marcada pero sigue presente) y THBS2 (control
-positivo, secretada, que debe quedar sin marcar) --, y propagacion de errores del
-subproceso.
+"""Tests of Phase 3b (src/engines/tmbed_engine.py): parsing the three-lines-per-protein
+format of 'tmbed predict --out-format 1', collapsing classes (including 'i',
+intracellular) into topological risk regions, annotating overlap against the annotated
+union (which NO LONGER excludes rows, see the module docstring)
+-- including the validation cases PSMD7 (the negative control, a 100% cytoplasmic
+protein, which must end up flagged yet still present) and THBS2 (the positive control,
+secreted, which must end up unflagged) --, and propagation of subprocess errors.
 """
 
 import subprocess
@@ -34,7 +33,7 @@ def _fake_binary(monkeypatch, tmp_path):
 
 
 def _mock_run_writing(records):
-    """records: lista de tuplas (header, sequence, classes)."""
+    """records: a list of (header, sequence, classes) tuples."""
 
     def _fake_run(cmd, **kwargs):
         pred_path = cmd[cmd.index("--predictions") + 1]
@@ -56,8 +55,8 @@ def test_sequences_vacio_no_invoca_subprocess(monkeypatch, tmp_path):
     assert called == []
 
 
-def test_sin_ninguna_region_devuelve_dataframe_vacio(monkeypatch, tmp_path):
-    # Proteina toda 'o' (no-membrana, afuera): nada que enmascarar.
+def test_with_no_region_at_all_it_returns_an_empty_dataframe(monkeypatch, tmp_path):
+    # A protein entirely 'o' (non-membrane, outside): nothing to mask.
     monkeypatch.setattr(subprocess, "run", _mock_run_writing([("acc1", "MKTAY", "ooooo")]))
 
     result = predict_tm_signal_regions({"acc1": "MKTAY"}, tmp_path)
@@ -65,8 +64,8 @@ def test_sin_ninguna_region_devuelve_dataframe_vacio(monkeypatch, tmp_path):
     assert result.empty
 
 
-def test_colapsa_residuos_consecutivos_de_la_misma_clase_en_una_region(monkeypatch, tmp_path):
-    # 'S' (senal) en 1-3, 'i' (intracelular) en 4-5, 'H' (helice TM) en 6-9.
+def test_consecutive_residues_of_the_same_class_collapse_into_one_region(monkeypatch, tmp_path):
+    # 'S' (signal) at 1-3, 'i' (intracellular) at 4-5, 'H' (TM helix) at 6-9.
     monkeypatch.setattr(subprocess, "run", _mock_run_writing([("acc1", "MKTAYIAKQ", "SSSiiHHHH")]))
 
     result = predict_tm_signal_regions({"acc1": "MKTAYIAKQ"}, tmp_path)
@@ -79,7 +78,7 @@ def test_colapsa_residuos_consecutivos_de_la_misma_clase_en_una_region(monkeypat
     }
 
 
-def test_multiples_accessions_se_reportan_por_separado(monkeypatch, tmp_path):
+def test_multiple_accessions_are_reported_separately(monkeypatch, tmp_path):
     monkeypatch.setattr(
         subprocess,
         "run",
@@ -94,7 +93,7 @@ def test_multiples_accessions_se_reportan_por_separado(monkeypatch, tmp_path):
 
 def test_region_minima_descarta_regiones_cortas(monkeypatch, tmp_path):
     monkeypatch.setattr(Settings, "TMBED_MIN_REGION_LENGTH", 5)
-    # Region 'H' de solo 3 residuos (< 5): se descarta.
+    # An 'H' region of only 3 residues (< 5): it is discarded.
     monkeypatch.setattr(subprocess, "run", _mock_run_writing([("acc1", "MKTAYIAKQ", "iiHHHiiii")]))
 
     result = predict_tm_signal_regions({"acc1": "MKTAYIAKQ"}, tmp_path)
@@ -102,9 +101,9 @@ def test_region_minima_descarta_regiones_cortas(monkeypatch, tmp_path):
     assert result.empty
 
 
-def test_psmd7_intracelular_sin_tm_ni_senal_queda_marcada_pero_no_excluida(monkeypatch, tmp_path):
-    # Control negativo (subunidad del proteasoma 26S, ver outputs/PSMD7_P51665_AF_tmbed_raw.pred):
-    # sin peptido senal, sin TM, clase 'i' de punta a punta -- 100% citoplasmatica.
+def test_intracellular_psmd7_with_no_tm_or_signal_is_flagged_but_not_excluded(monkeypatch, tmp_path):
+    # The negative control (a 26S proteasome subunit, see outputs/PSMD7_P51665_AF_tmbed_raw.pred):
+    # no signal peptide, no TM, class 'i' end to end -- 100% cytoplasmic.
     sequence = "MPELAVQKVVVHPLVLLSVVDHFNRIGKVGN"
     classes = "i" * len(sequence)
     monkeypatch.setattr(subprocess, "run", _mock_run_writing([("PSMD7_P51665_AF", sequence, classes)]))
@@ -115,7 +114,7 @@ def test_psmd7_intracelular_sin_tm_ni_senal_queda_marcada_pero_no_excluida(monke
         ("PSMD7_P51665_AF", 1, len(sequence), "intracellular"),
     ]
 
-    # Region candidata (ej. BepiPred+ScanNet) que cae dentro de esa proteina: se marca, no se descarta.
+    # A candidate region (BepiPred+ScanNet, say) falling inside that protein: it is flagged, not discarded.
     union_df = pd.DataFrame({
         "accession": ["PSMD7_P51665_AF"],
         "start": [5],
@@ -130,9 +129,9 @@ def test_psmd7_intracelular_sin_tm_ni_senal_queda_marcada_pero_no_excluida(monke
     assert list(overlap["type"]) == ["intracellular"]
 
 
-def test_thbs2_secretada_pasa_sin_marcar(monkeypatch, tmp_path):
-    # Control positivo (trombospondina-2, secretada, ver outputs/THBS2_P35442_AF_tmbed_raw.pred):
-    # peptido senal N-terminal (1-18) seguido de clase 'o' (extracelular) en el resto -- sin TM.
+def test_secreted_thbs2_passes_unflagged(monkeypatch, tmp_path):
+    # The positive control (thrombospondin-2, secreted, see outputs/THBS2_P35442_AF_tmbed_raw.pred):
+    # an N-terminal signal peptide (1-18) followed by class 'o' (extracellular) for the rest -- no TM.
     sequence = "MVWRLVLLALWVWPSTQAGHQDKDTTFDLFSISNINRKTIGAKQFRGPDPGVPAYRFVRFDYIPPVNADD"
     classes = "S" * 18 + "o" * (len(sequence) - 18)
     monkeypatch.setattr(subprocess, "run", _mock_run_writing([("THBS2_P35442_AF", sequence, classes)]))
@@ -141,7 +140,7 @@ def test_thbs2_secretada_pasa_sin_marcar(monkeypatch, tmp_path):
 
     assert set(regions["type"]) == {"signal_peptide"}
 
-    # Region candidata en la proteina madura (fuera del peptido senal): no debe marcarse.
+    # A candidate region in the mature protein (outside the signal peptide): it must not be flagged.
     union_df = pd.DataFrame({
         "accession": ["THBS2_P35442_AF"],
         "start": [30],
@@ -155,20 +154,20 @@ def test_thbs2_secretada_pasa_sin_marcar(monkeypatch, tmp_path):
     assert overlap.empty
 
 
-def test_desfase_secuencia_prediccion_lanza_error(monkeypatch, tmp_path):
+def test_sequence_prediction_mismatch_raises_error(monkeypatch, tmp_path):
     def _fake_run(cmd, **kwargs):
         pred_path = cmd[cmd.index("--predictions") + 1]
         with open(pred_path, "w") as f:
-            f.write(">acc1\nMKTAY\nSSS\n")  # 5 residuos, 3 letras de clase
+            f.write(">acc1\nMKTAY\nSSS\n")  # 5 residues, 3 class letters
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
 
-    with pytest.raises(EngineExecutionError, match="Desfase secuencia/prediccion"):
+    with pytest.raises(EngineExecutionError, match="Sequence/prediction mismatch"):
         predict_tm_signal_regions({"acc1": "MKTAY"}, tmp_path)
 
 
-def test_exit_code_distinto_de_cero_propaga_engine_execution_error(monkeypatch, tmp_path):
+def test_a_nonzero_exit_code_propagates_engine_execution_error(monkeypatch, tmp_path):
     def _fake_run(cmd, **kwargs):
         raise subprocess.CalledProcessError(returncode=1, cmd=cmd, stderr="boom")
 
@@ -178,7 +177,7 @@ def test_exit_code_distinto_de_cero_propaga_engine_execution_error(monkeypatch, 
         predict_tm_signal_regions({"acc1": "MKTAY"}, tmp_path)
 
 
-def test_pesos_ausentes_lanza_error_accionable(monkeypatch, tmp_path):
+def test_missing_weights_raise_an_actionable_error(monkeypatch, tmp_path):
     empty_model_dir = tmp_path / "sin_pesos"
     empty_model_dir.mkdir()
     monkeypatch.setattr(Settings, "TMBED_MODEL_DIR", str(empty_model_dir))
@@ -187,7 +186,7 @@ def test_pesos_ausentes_lanza_error_accionable(monkeypatch, tmp_path):
         predict_tm_signal_regions({"acc1": "MKTAY"}, tmp_path)
 
 
-def test_annotate_overlapping_regions_marca_solo_filas_solapadas():
+def test_annotate_overlapping_regions_flags_only_overlapping_rows():
     union_df = pd.DataFrame({
         "accession": ["acc1", "acc1", "acc2"],
         "start": [1, 20, 5],
@@ -207,7 +206,7 @@ def test_annotate_overlapping_regions_marca_solo_filas_solapadas():
     assert list(overlap["accession"]) == ["acc1"]
     assert list(overlap["start"]) == [1]
     assert list(overlap["type"]) == ["TM_alpha_helix"]
-    # ninguna fila se pierde: las 3 siguen presentes, en el mismo orden
+    # no row is lost: all three are still present, in the same order
     assert list(annotated["accession"]) == ["acc1", "acc1", "acc2"]
     assert list(annotated["start"]) == [1, 20, 5]
     assert list(annotated["tmbed_masked"]) == [True, False, False]
@@ -215,7 +214,7 @@ def test_annotate_overlapping_regions_marca_solo_filas_solapadas():
     assert pd.isna(annotated["tmbed_mask_type"].tolist()[1])
 
 
-def test_annotate_overlapping_regions_sin_regiones_no_marca_nada():
+def test_annotate_overlapping_regions_with_no_regions_flags_nothing():
     union_df = pd.DataFrame({"accession": ["acc1"], "start": [1], "end": [9], "sequence": ["AAAAAAAAA"]})
 
     annotated, overlap = annotate_overlapping_regions(union_df, pd.DataFrame(columns=["accession", "start", "end", "type"]))

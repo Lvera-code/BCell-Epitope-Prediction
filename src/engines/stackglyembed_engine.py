@@ -31,71 +31,72 @@ from src.utils.table_format import Column, print_fixed_width_table
 
 logger = setup_logger(__name__)
 
-_OUTPUT_COLUMNS = ["sequence", "sequon_position", "stackglyembed_veredicto", "stackglyembed_score"]
+_OUTPUT_COLUMNS = ["sequence", "sequon_position", "stackglyembed_verdict", "stackglyembed_score"]
 
-# Secuon canonico de N-glicosilacion: Asn - cualquiera menos Prolina - Ser/Thr.
-# Solapado: 'NPNSTPNST' debe reportar la N en la posicion 1 Y la de la
-# posicion 7, asi que se escanea con una regex de lookahead en vez de
-# 'finditer' plano (que saltaria de largo tras cada match, perdiendo
-# secuones que empiezan dentro de la ventana del anterior).
+# Canonical N-glycosylation sequon: Asn - anything but proline - Ser/Thr.
+# Overlapping: 'NPNSTPNST' must report the N at position 1 AND the one at
+# position 7, so it is scanned with a lookahead regex rather than a plain
+# 'finditer' (which would skip past each match, losing sequons that start
+# inside the previous one's window).
 _SEQUON_PATTERN = re.compile(r"(?=(N[^P][ST]))")
 
 
 def scan_sequons(sequence: str) -> List[int]:
-    """Escanea secuones N-X-[S/T] (X != Prolina) en ``sequence``.
+    """Scan for N-X-[S/T] sequons (X != proline) in ``sequence``.
 
     Returns:
-        Posiciones 1-indexadas de la Asparagina (N) de cada secuon encontrado,
-        incluyendo secuones solapados.
+        The 1-indexed positions of the asparagine (N) of each sequon found,
+        overlapping sequons included.
     """
     return [m.start() + 1 for m in _SEQUON_PATTERN.finditer(sequence)]
 
 
 def _resolve_binary() -> None:
-    """Valida que el interprete, el script propio y los pickles del clon externo existan."""
+    """Check that the interpreter, our own script and the external clone's pickles exist."""
     python_bin = Path(Settings.STACKGLYEMBED_PYTHON_BIN)
     script = Path(Settings.STACKGLYEMBED_SCRIPT_PATH)
     models_dir = Path(Settings.STACKGLYEMBED_MODELS_DIR)
     if not python_bin.is_file():
         raise EngineExecutionError(
-            f"No se encontro el interprete Python del venv de StackGlyEmbed en '{python_bin}'. "
-            "Ver README.md (Seccion 11) o apunta STACKGLYEMBED_PYTHON_BIN a la ubicacion correcta."
+            f"The Python interpreter of the StackGlyEmbed venv was not found at '{python_bin}'. "
+            "See README.md (Section 11) or point STACKGLYEMBED_PYTHON_BIN at the right location."
         )
     if not script.is_file():
         raise EngineExecutionError(
-            f"No se encontro el script 'stackglyembed_predict_local.py' en '{script}'. "
-            "Ver README.md (Seccion 11) o apunta STACKGLYEMBED_SCRIPT_PATH a la ubicacion correcta."
+            f"The 'stackglyembed_predict_local.py' script was not found at '{script}'. "
+            "See README.md (Section 11) or point STACKGLYEMBED_SCRIPT_PATH at the right location."
         )
     if not (models_dir / "base_layer_pickle_files" / "SVM_meta_layer.sav").is_file():
         raise EngineExecutionError(
-            f"No se encontraron los pickles del clasificador de StackGlyEmbed en '{models_dir}'. "
-            "Este clon externo debe descargarse aparte (ver README.md, Seccion 11), apunta "
-            "STACKGLYEMBED_MODELS_DIR a su carpeta 'prediction/' si esta en otra ubicacion."
+            f"The StackGlyEmbed classifier pickles were not found at '{models_dir}'. "
+            "This external clone has to be downloaded separately (see README.md, Section 11); point "
+            "STACKGLYEMBED_MODELS_DIR at its 'prediction/' folder if it lives elsewhere."
         )
 
 
 def predict_nglycosylation(sequences: List[str], output_dir: Path, filename_prefix: str = "") -> pd.DataFrame:
-    """Evalua N-glicosilacion en cada secuon candidato de ``sequences`` con StackGlyEmbed local.
+    """Assess N-glycosylation at each candidate sequon of ``sequences`` with local StackGlyEmbed.
 
     Args:
-        sequences: Peptidos/secuencias candidatos a evaluar. Los que no
-            contienen ningun secuon N-X-[S/T] se omiten (no producen ninguna
-            fila). Vacio -> DataFrame vacio.
-        output_dir: Carpeta donde persistir ``features.csv``/``predicted_values.csv``
-            crudos, para trazabilidad.
-        filename_prefix: Prefijo (tipicamente ``f"{input_stem}_"``) para los
-            archivos crudos persistidos en ``output_dir``.
+        sequences: Candidate peptides/sequences to evaluate. Those holding no
+            N-X-[S/T] sequon are skipped (they produce no row). Empty -> empty
+            DataFrame.
+        output_dir: Directory in which to persist the raw
+            ``features.csv``/``predicted_values.csv``, for traceability.
+        filename_prefix: Prefix (typically ``f"{input_stem}_"``) for the raw
+            files persisted in ``output_dir``.
 
     Returns:
-        DataFrame con una fila por secuon candidato (columnas ``sequence``,
-        ``sequon_position`` -1-indexada, posicion de la N-, ``stackglyembed_veredicto``
-        -``'Glicosilado'``/``'No glicosilado'``- y ``stackglyembed_score``
-        -probabilidad cruda del meta-clasificador SVM-).
+        A DataFrame with one row per candidate sequon (the columns
+        ``sequence``, ``sequon_position`` -- 1-indexed, the N's position --,
+        ``stackglyembed_verdict`` --
+        ``'Glycosylated'``/``'Not glycosylated'`` -- and
+        ``stackglyembed_score`` -- the SVM meta-classifier's raw probability).
 
     Raises:
-        EngineExecutionError: Si el venv/script no esta instalado, el
-            subproceso falla/excede el timeout, o la salida no tiene el
-            formato esperado.
+        EngineExecutionError: If the venv or the script is not installed, the
+            subprocess fails or exceeds the timeout, or the output is not in
+            the expected format.
     """
     if not sequences:
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
@@ -106,7 +107,7 @@ def predict_nglycosylation(sequences: List[str], output_dir: Path, filename_pref
         (seq, scan_sequons(seq)) for seq in sequences if scan_sequons(seq)
     ]
     if not entries:
-        logger.info("Ningun peptido de entrada contiene un secuon N-X-[S/T] (X != Prolina): nada que evaluar.")
+        logger.info("No input peptide contains an N-X-[S/T] sequon (X != Proline): nothing to evaluate.")
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -117,7 +118,7 @@ def predict_nglycosylation(sequences: List[str], output_dir: Path, filename_pref
         dataset_path = tmp_dir / "dataset.txt"
         with dataset_path.open("w", encoding="utf-8") as fh:
             for i, (seq, positions) in enumerate(entries):
-                fh.write(f"candidato_{i}," + ",".join(str(p) for p in positions) + "\n")
+                fh.write(f"candidate_{i}," + ",".join(str(p) for p in positions) + "\n")
                 fh.write(seq + "\n")
 
         run_output_dir = tmp_dir / "out"
@@ -128,32 +129,32 @@ def predict_nglycosylation(sequences: List[str], output_dir: Path, filename_pref
             "--t5-model-path", Settings.STACKGLYEMBED_T5_MODEL_PATH,
             "--esm-model-name", Settings.STACKGLYEMBED_ESM_MODEL_NAME,
         ]
-        logger.info("Ejecutando StackGlyEmbed local: %s", " ".join(cmd))
+        logger.info("Running StackGlyEmbed locally: %s", " ".join(cmd))
         env = {**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
         try:
             subprocess.run(cmd, check=True, capture_output=True, text=True,
                             timeout=Settings.STACKGLYEMBED_TIMEOUT_SECONDS, cwd=script_path.parent, env=env)
         except subprocess.CalledProcessError as exc:
             raise EngineExecutionError(
-                f"StackGlyEmbed termino con exit code {exc.returncode}: {(exc.stderr or '<sin stderr>')[:2000]}"
+                f"StackGlyEmbed finished with exit code {exc.returncode}: {(exc.stderr or '<no stderr>')[:2000]}"
             ) from exc
         except subprocess.TimeoutExpired as exc:
             raise EngineExecutionError(
-                f"StackGlyEmbed excedio el tiempo limite de {Settings.STACKGLYEMBED_TIMEOUT_SECONDS}s."
+                f"StackGlyEmbed exceeded the time limit of {Settings.STACKGLYEMBED_TIMEOUT_SECONDS}s."
             ) from exc
 
         predicted_path = run_output_dir / "predicted_values.csv"
         if not predicted_path.is_file():
             raise EngineExecutionError(
-                f"StackGlyEmbed termino sin error pero no genero el archivo esperado en '{predicted_path}'."
+                f"StackGlyEmbed finished without error but did not write the expected file at '{predicted_path}'."
             )
 
         predicted = pd.read_csv(predicted_path)
         n_sites = sum(len(positions) for _, positions in entries)
         if len(predicted) != n_sites:
             raise EngineExecutionError(
-                f"StackGlyEmbed devolvio {len(predicted)} prediccion(es), se esperaban {n_sites} "
-                f"(una por secuon candidato)."
+                f"StackGlyEmbed returned {len(predicted)} prediction(s), {n_sites} were expected "
+                f"(one per candidate sequon)."
             )
 
         features_src = run_output_dir / "features.csv"
@@ -170,7 +171,7 @@ def predict_nglycosylation(sequences: List[str], output_dir: Path, filename_pref
                     {
                         "sequence": seq,
                         "sequon_position": pos,
-                        "stackglyembed_veredicto": "Glicosilado" if int(pred_row["prediction"]) == 1 else "No glicosilado",
+                        "stackglyembed_verdict": "Glycosylated" if int(pred_row["prediction"]) == 1 else "Not glycosylated",
                         "stackglyembed_score": float(pred_row["probability"]),
                     }
                 )
@@ -179,24 +180,25 @@ def predict_nglycosylation(sequences: List[str], output_dir: Path, filename_pref
     return pd.DataFrame(rows)[_OUTPUT_COLUMNS]
 
 
-# Resaltado ANSI (negrita + amarillo) del sequon N-X-[S/T] dentro de la
-# columna Secuencia, mismo codigo de color que usa
-# ``netmhciipan_engine.print_traceback_table`` para el nucleo de union MHC
-# (consistencia visual entre fases, sin acoplar ambos modulos).
+# ANSI highlighting (bold plus yellow) of the N-X-[S/T] sequon inside the
+# Sequence column, the same colour code
+# ``netmhciipan_engine.print_traceback_table`` uses for the MHC binding core
+# (visual consistency between phases, without coupling the two modules).
 _SEQUON_ANSI_START = "\033[1;33m"
 _SEQUON_ANSI_END = "\033[0m"
 
 
 def _highlight_sequon(line: str, row: Any) -> str:
-    """Inyecta el resaltado del sequon en ``line`` (fila ya formateada con padding).
+    """Inject the sequon's highlighting into ``line`` (a row already formatted with padding).
 
-    ``sequon_position`` es 1-indexado y marca la 'N' del motivo (ver
-    ``scan_sequons``): el motivo completo son los 3 residuos
-    ``[sequon_position-1 : sequon_position+2]`` de ``row.sequence``. Se busca
-    primero donde cae ``row.sequence`` dentro de la linea ya formateada -mismo
-    motivo que en ``print_traceback_table``: insertar ANSI antes del padding
-    descoloca la columna, porque los codigos de color cuentan para ``len()``
-    aunque no ocupen espacio visible en la terminal.
+    ``sequon_position`` is 1-indexed and marks the motif's 'N' (see
+    ``scan_sequons``): the complete motif is the three residues
+    ``[sequon_position-1 : sequon_position+2]`` of ``row.sequence``. Where
+    ``row.sequence`` falls inside the already formatted line is located first
+    -- for the same reason as in ``print_traceback_table``: inserting ANSI
+    before the padding throws the column out of place, because colour codes
+    count towards ``len()`` even though they take up no visible space in the
+    terminal.
     """
     seq_start = line.find(row.sequence)
     if seq_start == -1:
@@ -207,25 +209,25 @@ def _highlight_sequon(line: str, row: Any) -> str:
 
 
 def print_glycosylation_report(report_df: pd.DataFrame) -> None:
-    """Imprime el informe de N-glicosilacion: analogo a ``algpred_engine.print_allergenicity_report``.
+    """Print the N-glycosylation report: analogous to ``algpred_engine.print_allergenicity_report``.
 
-    El sequon N-X-[S/T] evaluado se resalta en amarillo dentro de la columna
-    Secuencia (ver ``_highlight_sequon``), igual que el nucleo de union MHC en
+    The N-X-[S/T] sequon evaluated is highlighted in yellow inside the
+    Sequence column (see ``_highlight_sequon``), as the MHC binding core is in
     ``netmhciipan_engine.print_traceback_table``.
     """
     if report_df.empty:
-        print("Ningun peptido 'Seguro' contiene un sequon N-X-[S/T] (X != Prolina): nada que reportar.")
+        print("No 'Safe' peptide contains an N-X-[S/T] sequon (X != Proline): nothing to report.")
         return
 
     seq_width = max(30, report_df["sequence"].str.len().max() + 2)
     columns = [
-        Column("Secuencia", lambda r: r.sequence, seq_width, "<"),
+        Column("Sequence", lambda r: r.sequence, seq_width, "<"),
         Column("Sequon (pos)", lambda r: str(r.sequon_position), 12, ">"),
         Column("Score", lambda r: f"{r.stackglyembed_score:.4f}", 10, ">"),
-        Column("Veredicto", lambda r: r.stackglyembed_veredicto, 16, ">"),
+        Column("Verdict", lambda r: r.stackglyembed_verdict, 16, ">"),
     ]
     print_fixed_width_table(report_df.itertuples(index=False), columns, line_formatter=_highlight_sequon)
 
-    n_glyco = int((report_df["stackglyembed_veredicto"] == "Glicosilado").sum())
-    n_non_glyco = int((report_df["stackglyembed_veredicto"] == "No glicosilado").sum())
-    print(f"\nResumen Fase 4c: {n_non_glyco} no glicosilado(s) / {n_glyco} glicosilado(s) predicho(s).")
+    n_glyco = int((report_df["stackglyembed_verdict"] == "Glycosylated").sum())
+    n_non_glyco = int((report_df["stackglyembed_verdict"] == "Not glycosylated").sum())
+    print(f"\nPhase 4c summary: {n_non_glyco} predicted not glycosylated / {n_glyco} glycosylated.")

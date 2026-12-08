@@ -21,7 +21,7 @@ hardcoded). Neither ``requests`` nor any network call is used.
 HLA-I promiscuity: each candidate peptide is evaluated against
 ``Settings.NETMHCPAN_REFERENCE_PANEL`` -a reference panel of representative
 HLA-A/B/C alleles, passed as-is to the ``-a`` flag. A peptide is
-reported as ``'Candidato Valido'`` (promiscuous cytotoxic T-cell) only if it
+reported as ``'Valid Candidate'`` (promiscuous cytotoxic T-cell) only if it
 classifies as a strong (SB) or weak (WB) binder, according to
 ``Settings.NETMHCPAN_RANK_STRONG``/``NETMHCPAN_RANK_WEAK`` (0.5/2.0 by
 default, DIFFERENT from those of NetMHCIIpan, 1.0/5.0: MHC-I has its own
@@ -116,13 +116,13 @@ from src.utils.table_format import Column, print_fixed_width_table
 
 logger = setup_logger(__name__)
 
-# Panel de referencia de 23 alelos HLA-A/B/C. HLA-A/B (12): representativos
-# de los 12 supertipos de Sidney et al. 2008 (no cubre HLA-C). HLA-C (11):
-# comunes globalmente segun Rasmussen et al. 2014 + criterio de frecuencia
-# poblacional >=1% de IEDB -- ver docstring del modulo para el detalle
-# completo y las fuentes.
-# NUNCA se le agregan espacios entre comas: NetMHCpan lo pasa tal cual a su
-# parser de '-a' y un espacio rompe el parseo del alelo siguiente.
+# Reference panel of 23 HLA-A/B/C alleles. HLA-A/B (12): representative of the
+# 12 supertypes of Sidney et al. 2008 (which do not cover HLA-C). HLA-C (11):
+# globally common according to Rasmussen et al. 2014, plus IEDB's criterion of
+# a population frequency of at least 1% -- see the module docstring for the
+# full detail and the sources.
+# Spaces are NEVER added between the commas: NetMHCpan passes the string
+# verbatim to its '-a' parser, and a space breaks the parsing of the next allele.
 NETMHCPAN_REFERENCE_PANEL = (
     "HLA-A01:01,HLA-A02:01,HLA-A03:01,HLA-A24:02,HLA-A26:01,"
     "HLA-B07:02,HLA-B08:01,HLA-B27:05,HLA-B39:01,HLA-B40:01,HLA-B58:01,HLA-B15:01,"
@@ -130,115 +130,115 @@ NETMHCPAN_REFERENCE_PANEL = (
     "HLA-C07:02,HLA-C08:02,HLA-C12:03,HLA-C15:02,HLA-C16:01"
 )
 
-# Footprint minimo de un peptido MHC-I: por debajo de 8 aa no hay nucleo de
-# union viable en ningun alelo HLA-I conocido.
+# Minimum footprint of an MHC-I peptide: below 8 aa there is no viable binding
+# core in any known HLA-I allele.
 _MIN_PEPTIDE_LENGTH = 8
 
-# Longitud maxima segura para el modo peptido exacto ('-p'). El binario
-# NetMHCpan-4.2 (Linux_x86_64) revienta con "*** buffer overflow detected
-# ***" (SIGABRT, core dump) en ese modo para entradas demasiado largas --
-# verificado contra NETMHCPAN_REFERENCE_PANEL (23 alelos): 55 aa OK, 57 aa
-# crash. El wrapper 'netMHCpan' (tcsh) NO propaga ese crash como
-# exit code distinto de cero (ver ``_require_xls_output``). Se deja un margen
-# de seguridad considerable (40, no 55) por si el limite real del binario
-# varia entre builds o paneles de alelos -- mismo valor y misma logica que
-# ``netmhciipan_engine._MAX_PEPTIDE_MODE_LENGTH``, coincidencia porque ambos
-# binarios comparten arquitectura de buffer, no porque se haya copiado sin
-# verificar.
+# Maximum safe length for exact-peptide mode ('-p'). The NetMHCpan-4.2 binary
+# (Linux_x86_64) blows up with "*** buffer overflow detected ***" (SIGABRT,
+# core dump) in that mode for over-long inputs -- verified against
+# NETMHCPAN_REFERENCE_PANEL (23 alleles): 55 aa fine, 57 aa a crash. The
+# 'netMHCpan' wrapper (tcsh) does NOT propagate that crash as a non-zero exit
+# code (see ``_require_xls_output``). A considerable safety margin is left (40,
+# not 55) in case the binary's real limit varies between builds or allele
+# panels -- the same value and the same reasoning as
+# ``netmhciipan_engine._MAX_PEPTIDE_MODE_LENGTH``, a coincidence because both
+# binaries share the same buffer architecture, not because it was copied
+# unverified.
 _MAX_PEPTIDE_MODE_LENGTH = 40
 
 _OUTPUT_COLUMNS = [
-    "sequence", "core_9aa", "n_alelos_evaluados", "n_alelos_promiscuos", "promiscuous_alleles", "min_rank_el", "veredicto",
+    "sequence", "core_9aa", "n_alleles_evaluated", "n_alleles_promiscuous", "promiscuous_alleles", "min_rank_el", "verdict",
 ]
 
 _TRACEBACK_BASE_COLUMNS = [
-    "accession", "sequence_f5", "core_9aa", "start", "end", "origen",
-    "n_alelos_promiscuos", "promiscuous_alleles", "n_alelos_evaluados", "min_rank_el",
+    "accession", "sequence_f5", "core_9aa", "start", "end", "origin",
+    "n_alleles_promiscuous", "promiscuous_alleles", "n_alleles_evaluated", "min_rank_el",
 ]
 
 
 def _traceback_columns(parent_df: pd.DataFrame) -> List[str]:
-    """Columnas fijas mas '{motor}_score' por cada motor presente en ``parent_df``."""
+    """The fixed columns plus '{engine}_score' for each engine present in ``parent_df``."""
     score_columns = [c for c in parent_df.columns if c.endswith("_score")]
     return _TRACEBACK_BASE_COLUMNS + score_columns
 
 
 def _resolve_binary() -> Path:
-    """Localiza el script local de NetMHCpan-4.2 y valida que sea ejecutable.
+    """Locate the local NetMHCpan-4.2 script and check that it is executable.
 
     Raises:
-        ImmunogenicityExecutionError: Con instrucciones de instalacion si el
-            script no existe o no tiene permiso de ejecucion.
+        ImmunogenicityExecutionError: With installation instructions if the
+            script does not exist or lacks execute permission.
     """
     binary = Settings.NETMHCPAN_HOME / Settings.NETMHCPAN_BINARY_NAME
     if not binary.is_file():
         raise ImmunogenicityExecutionError(
-            f"No se encontro el script local de NetMHCpan-4.2 en '{binary}'. Por "
-            "restricciones de licencia academica, DTU Health Tech no permite "
-            "redistribuir el paquete: descargalo manualmente desde "
-            f"{Settings.NETMHCPAN_DOWNLOAD_URL} (seccion 'Downloads', requiere "
-            "cuenta academica), descomprimelo en la raiz del proyecto como "
-            "'netMHCpan-4.2/' (o apunta la variable de entorno NETMHCPAN_HOME "
-            "a su ubicacion), edita la linea 'NMHOME' del script 'netMHCpan' con "
-            "la ruta absoluta de instalacion (paso manual obligatorio segun el "
-            "propio instructivo de DTU) y vuelve a intentarlo. Ver README.md - "
-            "Seccion de Instalacion."
+            f"The local NetMHCpan-4.2 script was not found at '{binary}'. Because of "
+            "academic licence restrictions, DTU Health Tech does not allow the package "
+            "to be redistributed: download it by hand from "
+            f"{Settings.NETMHCPAN_DOWNLOAD_URL} (the 'Downloads' section, an academic "
+            "account is required), unpack it at the project root as "
+            "'netMHCpan-4.2/' (or point the NETMHCPAN_HOME environment variable "
+            "at its location), edit the 'NMHOME' line of the 'netMHCpan' script with "
+            "the absolute installation path (a mandatory manual step according to DTU's "
+            "own instructions) and try again. See README.md - Installation section."
         )
     if not os.access(binary, os.X_OK):
         raise ImmunogenicityExecutionError(
-            f"El script '{binary}' no tiene permiso de ejecucion. Corre "
+            f"The script '{binary}' is not executable. Run "
             f"'chmod +x {binary}' y vuelve a intentarlo."
         )
     return binary
 
 
 def _parse_xls(xls_path: Path, n_alleles: int, allele_names: List[str]) -> pd.DataFrame:
-    """Parsea el .xls de NetMHCpan-4.2 y evalua la promiscuidad de cada peptido.
+    """Parse NetMHCpan-4.2's .xls and assess each peptide's promiscuity.
 
-    El .xls multi-alelo de NetMHCpan-4.2 tiene el mismo formato de 2 filas de
-    cabecera que NetMHCIIpan (comentario + fila de nombres de alelo), pero
-    con columnas por alelo DISTINTAS: ``core``/``icore``/``EL_score``/
-    ``EL_rank`` (minuscula), sin columna ``Inverted`` -- MHC-I no sufre el
-    artefacto de orientacion invertida de MHC-II (ver docstring del modulo),
-    asi que no hace falta ningun filtro equivalente al de
-    ``netmhciipan_engine._parse_xls``. ``pandas`` desambigua las columnas
-    repetidas como ``EL_rank``, ``EL_rank.1``, ... (una por alelo, mismo
-    orden del panel pasado a '-a').
+    NetMHCpan-4.2's multi-allele .xls has the same two header rows as
+    NetMHCIIpan (a comment plus a row of allele names), but with DIFFERENT
+    per-allele columns: ``core``/``icore``/``EL_score``/``EL_rank``
+    (lowercase), without an ``Inverted`` column -- MHC-I does not suffer
+    MHC-II's inverted-orientation artefact (see the module docstring), so no
+    filter equivalent to ``netmhciipan_engine._parse_xls``'s is needed.
+    ``pandas`` disambiguates the repeated columns as ``EL_rank``,
+    ``EL_rank.1``, ... (one per allele, in the same order as the panel passed
+    to '-a').
 
     Args:
-        xls_path: Ruta al .xls crudo devuelto por NetMHCpan.
-        n_alleles: Numero de alelos evaluados (debe coincidir con el numero
-            de columnas 'EL_rank*'/'core*' encontradas).
-        allele_names: Alelos del panel EN EL MISMO ORDEN pasado a '-a', usado
-            para nombrar ``promiscuous_alleles`` (ver docstring de
-            ``netmhciipan_engine._parse_xls``, misma logica).
+        xls_path: Path to the raw .xls returned by NetMHCpan.
+        n_alleles: Number of alleles evaluated (which must match the number of
+            'EL_rank*'/'core*' columns found).
+        allele_names: The panel's alleles IN THE SAME ORDER passed to '-a',
+            used to name ``promiscuous_alleles`` (see the docstring of
+            ``netmhciipan_engine._parse_xls``, same logic).
 
     Returns:
-        DataFrame con columnas ``sequence``, ``core_9aa``,
-        ``n_alelos_evaluados``, ``n_alelos_promiscuos``, ``promiscuous_alleles``,
-        ``min_rank_el`` y ``veredicto`` (``'Candidato Valido'`` / ``'Rechazado'``).
-        ``core_9aa`` es el nucleo de union (columna ``core`` de NetMHCpan) del
-        alelo con el %Rank mas bajo para ese peptido. ``promiscuous_alleles``:
-        ver docstring de ``netmhciipan_engine._parse_xls`` (misma logica,
-        necesaria para cobertura poblacional real, ``src.engines.population_coverage``).
+        A DataFrame with the columns ``sequence``, ``core_9aa``,
+        ``n_alleles_evaluated``, ``n_alleles_promiscuous``,
+        ``promiscuous_alleles``, ``min_rank_el`` and ``verdict``
+        (``'Valid Candidate'`` / ``'Rejected'``). ``core_9aa`` is the binding
+        core (NetMHCpan's ``core`` column) of the allele with the lowest %Rank
+        for that peptide. ``promiscuous_alleles``: see the docstring of
+        ``netmhciipan_engine._parse_xls`` (same logic, needed for real
+        population coverage, ``src.engines.population_coverage``).
 
     Raises:
-        ImmunogenicityExecutionError: Si el .xls no se puede parsear o no
-            contiene el numero esperado de columnas 'EL_rank'/'core'.
+        ImmunogenicityExecutionError: If the .xls cannot be parsed or does not
+            hold the expected number of 'EL_rank'/'core' columns.
     """
     try:
         raw = pd.read_csv(xls_path, sep="\t", skiprows=2)
     except Exception as exc:
-        raise ImmunogenicityExecutionError(f"No se pudo parsear la salida de NetMHCpan en '{xls_path}': {exc}") from exc
+        raise ImmunogenicityExecutionError(f"The NetMHCpan output at '{xls_path}' could not be parsed: {exc}") from exc
 
     rank_cols = [c for c in raw.columns if c == "EL_rank" or c.startswith("EL_rank.")]
     core_cols = [c for c in raw.columns if c == "core" or c.startswith("core.")]
     if len(rank_cols) != n_alleles or len(core_cols) != n_alleles or "Peptide" not in raw.columns:
         raise ImmunogenicityExecutionError(
-            f"El formato de salida .xls de NetMHCpan no coincide con lo esperado: "
-            f"se encontraron {len(rank_cols)} columna(s) 'EL_rank' y {len(core_cols)} "
-            f"columna(s) 'core' para {n_alleles} alelo(s) evaluado(s). "
-            f"Columnas encontradas: {list(raw.columns)}."
+            f"The .xls output format of NetMHCpan does not match what was expected: "
+            f"{len(rank_cols)} 'EL_rank' column(s) and {len(core_cols)} "
+            f"'core' column(s) were found for {n_alleles} evaluated allele(s). "
+            f"Columns found: {list(raw.columns)}."
         )
 
     rank_matrix = raw[rank_cols].to_numpy()
@@ -249,7 +249,7 @@ def _parse_xls(xls_path: Path, n_alleles: int, allele_names: List[str]) -> pd.Da
     best_core = core_matrix[row_idx, best_allele_idx]
 
     is_binder = rank_matrix <= Settings.NETMHCPAN_RANK_WEAK
-    n_alelos_promiscuos = is_binder.sum(axis=1)
+    n_alleles_promiscuous = is_binder.sum(axis=1)
     promiscuous_alleles = [
         ",".join(allele_names[j] for j in range(n_alleles) if is_binder[i, j])
         for i in range(len(raw))
@@ -259,14 +259,14 @@ def _parse_xls(xls_path: Path, n_alleles: int, allele_names: List[str]) -> pd.Da
         {
             "sequence": raw["Peptide"],
             "core_9aa": best_core,
-            "n_alelos_evaluados": n_alleles,
-            "n_alelos_promiscuos": n_alelos_promiscuos,
+            "n_alleles_evaluated": n_alleles,
+            "n_alleles_promiscuous": n_alleles_promiscuous,
             "promiscuous_alleles": promiscuous_alleles,
             "min_rank_el": rank_matrix.min(axis=1),
         }
     )
-    result["veredicto"] = result["n_alelos_promiscuos"].apply(
-        lambda n: "Candidato Valido" if n >= Settings.NETMHCPAN_MIN_PROMISCUOUS_ALLELES else "Rechazado"
+    result["verdict"] = result["n_alleles_promiscuous"].apply(
+        lambda n: "Valid Candidate" if n >= Settings.NETMHCPAN_MIN_PROMISCUOUS_ALLELES else "Rejected"
     )
     return result[_OUTPUT_COLUMNS]
 
@@ -274,39 +274,39 @@ def _parse_xls(xls_path: Path, n_alleles: int, allele_names: List[str]) -> pd.Da
 def _run_netmhcpan(
     binary: Path, mode_args: List[str], allele_panel: str, xls_path: Path, timeout: int
 ) -> subprocess.CompletedProcess:
-    """Invoca el binario local con ``mode_args`` (formato de entrada) + panel + salida .xls."""
+    """Invoke the local binary with ``mode_args`` (the input format) plus the panel and the .xls output."""
     cmd = [str(binary)] + mode_args + ["-a", allele_panel, "-xls", "-xlsfile", str(xls_path)]
-    logger.info("Ejecutando NetMHCpan-4.2 local: %s", " ".join(cmd))
+    logger.info("Running NetMHCpan-4.2 locally: %s", " ".join(cmd))
     try:
         return subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=timeout)
     except subprocess.CalledProcessError as exc:
         raise ImmunogenicityExecutionError(
-            f"NetMHCpan-4.2 termino con exit code {exc.returncode}: "
-            f"{(exc.stderr or '<sin stderr>')[:2000]}"
+            f"NetMHCpan-4.2 finished with exit code {exc.returncode}: "
+            f"{(exc.stderr or '<no stderr>')[:2000]}"
         ) from exc
     except subprocess.TimeoutExpired as exc:
-        raise ImmunogenicityExecutionError(f"NetMHCpan-4.2 excedio el tiempo limite de {timeout}s.") from exc
+        raise ImmunogenicityExecutionError(f"NetMHCpan-4.2 exceeded the time limit of {timeout}s.") from exc
 
 
 def _require_xls_output(xls_path: Path, proc: subprocess.CompletedProcess, mode_desc: str) -> None:
-    """Valida que el .xls prometido exista: el wrapper tcsh no propaga fallos internos como exit != 0.
+    """Check that the promised .xls exists: the tcsh wrapper does not propagate internal failures as exit != 0.
 
-    Causas conocidas: (a) modo peptido exacto con una entrada > ~55 aa
-    (buffer overflow del binario, ver ``_MAX_PEPTIDE_MODE_LENGTH`` --
-    ``predict_netmhcpan`` ya enruta para evitar esto), (b) la linea 'NMHOME'
-    dentro del script wrapper apunta a una ruta desactualizada.
+    Known causes: (a) exact-peptide mode with an input over about 55 aa (the
+    binary's buffer overflow, see ``_MAX_PEPTIDE_MODE_LENGTH`` --
+    ``predict_netmhcpan`` already routes around this), (b) the 'NMHOME' line
+    inside the wrapper script pointing at a stale path.
     """
     if xls_path.is_file():
         return
     raise ImmunogenicityExecutionError(
-        f"NetMHCpan-4.2 ({mode_desc}) termino sin error (exit 0) pero no genero el archivo "
-        f"de salida esperado en '{xls_path}'. Causas conocidas: un peptido de entrada excede "
-        f"el limite del modo usado (revisa Settings._MAX_PEPTIDE_MODE_LENGTH), o la linea "
-        f"'NMHOME' dentro de '{Settings.NETMHCPAN_HOME / Settings.NETMHCPAN_BINARY_NAME}' "
-        f"apunta a una ruta desactualizada (p. ej. si moviste la carpeta del proyecto) -en ese "
-        f"caso, edita esa linea con la ruta absoluta ACTUAL de "
-        f"'{Settings.NETMHCPAN_HOME.resolve()}' y vuelve a intentarlo-. "
-        f"Salida del proceso: {(proc.stdout or '<vacia>')[:1000]}"
+        f"NetMHCpan-4.2 ({mode_desc}) finished without error (exit 0) but did not write the "
+        f"expected output file at '{xls_path}'. Known causes: an input peptide exceeds "
+        f"the limit of the mode in use (check Settings._MAX_PEPTIDE_MODE_LENGTH), or the "
+        f"'NMHOME' line inside '{Settings.NETMHCPAN_HOME / Settings.NETMHCPAN_BINARY_NAME}' "
+        f"points at a stale path (for instance if the project folder was moved) -in that "
+        f"case, edit that line with the CURRENT absolute path of "
+        f"'{Settings.NETMHCPAN_HOME.resolve()}' and try again-. "
+        f"Process output: {(proc.stdout or '<empty>')[:1000]}"
     )
 
 
@@ -316,35 +316,36 @@ def predict_netmhcpan(
     allele_panel: str = NETMHCPAN_REFERENCE_PANEL,
     filename_prefix: str = "",
 ) -> pd.DataFrame:
-    """Evalua promiscuidad T-citotoxica (MHC-I) via NetMHCpan-4.2 local.
+    """Assess cytotoxic-T (MHC-I) promiscuity through local NetMHCpan-4.2.
 
-    Mismo patron que ``netmhciipan_engine.predict_netmhciipan``, adaptado a
-    las diferencias de NetMHCpan-4.2 (ver docstring del modulo): sin filtro
-    de alelos invertidos, longitudes de peptido MHC-I (8-11 aa canonico) en
-    vez de la ventana fija de 15 aa de MHC-II.
+    The same pattern as ``netmhciipan_engine.predict_netmhciipan``, adapted to
+    NetMHCpan-4.2's differences (see the module docstring): no inverted-allele
+    filter, and MHC-I peptide lengths (8-11 aa canonically) instead of
+    MHC-II's fixed 15 aa window.
 
     Args:
-        peptides: Peptidos candidatos a evaluar (tipicamente los mismos que
-            superaron la Fase 4, igual que NetMHCIIpan). Los mas cortos que
-            el footprint minimo de MHC-I (8 aa) se omiten con un warning.
-        output_dir: Carpeta donde persistir el/los .xls crudos, para trazabilidad.
-        allele_panel: Alelos HLA-A/B/C separados por coma sin espacios (formato
-            NetMHCpan), pasados tal cual al flag ``-a``. Por defecto
-            ``NETMHCPAN_REFERENCE_PANEL`` (23 alelos: 12 HLA-A/B de los
-            supertipos Sidney 2008 + 11 HLA-C, ver docstring del modulo).
-        filename_prefix: Prefijo (tipicamente ``f"{input_stem}_"``) para los
-            .xls crudos persistidos en ``output_dir``.
+        peptides: Candidate peptides to evaluate (typically the same ones that
+            passed Phase 4, as with NetMHCIIpan). Those shorter than MHC-I's
+            minimum footprint (8 aa) are skipped with a warning.
+        output_dir: Directory in which to persist the raw .xls files, for
+            traceability.
+        allele_panel: HLA-A/B/C alleles separated by commas without spaces
+            (NetMHCpan's format), passed verbatim to the ``-a`` flag.
+            ``NETMHCPAN_REFERENCE_PANEL`` by default (23 alleles: 12 HLA-A/B
+            from the Sidney 2008 supertypes plus 11 HLA-C, see the module
+            docstring).
+        filename_prefix: Prefix (typically ``f"{input_stem}_"``) for the raw
+            .xls files persisted in ``output_dir``.
 
     Returns:
-        DataFrame con columnas ``sequence``, ``core_9aa``,
-        ``n_alelos_evaluados``, ``n_alelos_promiscuos``, ``min_rank_el`` y
-        ``veredicto``. Vacio si ningun peptido de entrada alcanza la longitud
-        minima.
+        A DataFrame with the columns ``sequence``, ``core_9aa``,
+        ``n_alleles_evaluated``, ``n_alleles_promiscuous``, ``min_rank_el`` and
+        ``verdict``. Empty if no input peptide reaches the minimum length.
 
     Raises:
-        ImmunogenicityExecutionError: Si el script local no esta instalado o
-            no es ejecutable, el subproceso falla/excede el timeout, o el
-            formato del .xls de salida no es el esperado.
+        ImmunogenicityExecutionError: If the local script is not installed or
+            not executable, the subprocess fails or exceeds the timeout, or
+            the output .xls is not in the expected format.
     """
     binary = _resolve_binary()
 
@@ -352,7 +353,7 @@ def predict_netmhcpan(
     skipped = len(peptides) - len(valid_peptides)
     if skipped:
         logger.warning(
-            "%d peptido(s) mas cortos que el footprint minimo de MHC-I (%d aa) fueron omitidos.",
+            "%d peptide(s) shorter than the minimum MHC-I footprint (%d aa) were skipped.",
             skipped, _MIN_PEPTIDE_LENGTH,
         )
     if not valid_peptides:
@@ -362,9 +363,9 @@ def predict_netmhcpan(
     long_peptides = [p for p in valid_peptides if len(p) > _MAX_PEPTIDE_MODE_LENGTH]
     if long_peptides:
         logger.info(
-            "%d peptido(s) > %d aa se evaluaran en modo proteina (ventana deslizante de "
-            "NetMHCpan sobre longitudes %s) para evitar el buffer overflow conocido del modo "
-            "peptido exacto con entradas largas.",
+            "%d peptide(s) > %d aa will be evaluated in protein mode (NetMHCpan's sliding "
+            "window over lengths %s) to avoid the known buffer overflow of exact peptide "
+            "mode with long inputs.",
             len(long_peptides), _MAX_PEPTIDE_MODE_LENGTH, Settings.NETMHCPAN_PEPTIDE_LENGTHS,
         )
 
@@ -383,7 +384,7 @@ def predict_netmhcpan(
             proc = _run_netmhcpan(
                 binary, ["-p", "-f", str(pep_path)], allele_panel, xls_path, Settings.NETMHCPAN_TIMEOUT_SECONDS
             )
-            _require_xls_output(xls_path, proc, mode_desc="modo peptido exacto")
+            _require_xls_output(xls_path, proc, mode_desc="exact peptide mode")
             result_frames.append(_parse_xls(xls_path, n_alleles, allele_names))
             shutil.copyfile(xls_path, output_dir / f"{filename_prefix}netmhcpan_raw_peptide_mode.xls")
 
@@ -391,13 +392,13 @@ def predict_netmhcpan(
             fasta_path = tmp_dir / "fragments.fasta"
             with fasta_path.open("w", encoding="utf-8") as fh:
                 for i, seq in enumerate(long_peptides):
-                    fh.write(f">candidato_{i}\n{seq}\n")
+                    fh.write(f">candidate_{i}\n{seq}\n")
             xls_path = tmp_dir / "protein_mode_output.xls"
             proc = _run_netmhcpan(
                 binary, ["-f", str(fasta_path), "-l", Settings.NETMHCPAN_PEPTIDE_LENGTHS],
                 allele_panel, xls_path, Settings.NETMHCPAN_TIMEOUT_SECONDS,
             )
-            _require_xls_output(xls_path, proc, mode_desc="modo proteina (ventana deslizante)")
+            _require_xls_output(xls_path, proc, mode_desc="protein mode (sliding window)")
             result_frames.append(_parse_xls(xls_path, n_alleles, allele_names))
             shutil.copyfile(xls_path, output_dir / f"{filename_prefix}netmhcpan_raw_protein_mode.xls")
 
@@ -407,25 +408,26 @@ def predict_netmhcpan(
 
 
 def print_tc_report(report_df: pd.DataFrame, allele_panel: str = NETMHCPAN_REFERENCE_PANEL) -> None:
-    """Imprime el informe final de promiscuidad T-citotoxica (MHC-I).
+    """Print the final cytotoxic-T (MHC-I) promiscuity report.
 
-    Analogo a ``netmhciipan_engine.print_th_report``: solo lista candidatos
-    validos, resumen final usa el total evaluado como denominador.
+    Analogous to ``netmhciipan_engine.print_th_report``: it lists valid
+    candidates only, and the closing summary uses the total evaluated as its
+    denominator.
     """
     if report_df.empty:
-        print("No hay peptidos candidatos para evaluar contra el panel HLA-A/B/C.")
+        print("There are no candidate peptides to evaluate against the HLA-A/B/C panel.")
         return
 
-    valid_df = report_df[report_df["veredicto"] == "Candidato Valido"]
+    valid_df = report_df[report_df["verdict"] == "Valid Candidate"]
     n_alleles = len([a for a in allele_panel.split(",") if a])
 
     if valid_df.empty:
-        print("Ningun peptido/ventana supero el umbral de promiscuidad T-citotoxica (ver Resumen).")
+        print("No peptide/window passed the cytotoxic-T promiscuity threshold (see the Summary).")
     else:
         seq_width = max(20, valid_df["sequence"].str.len().max() + 2)
         columns = [
-            Column("Secuencia", lambda r: r.sequence, seq_width, "<"),
-            Column("Alelos promiscuos", lambda r: str(r.n_alelos_promiscuos), 19, ">"),
+            Column("Sequence", lambda r: r.sequence, seq_width, "<"),
+            Column("Promiscuous alleles", lambda r: str(r.n_alleles_promiscuous), 19, ">"),
             Column("/", lambda r: "/", 1, ">"),
             Column("panel", lambda r, n=n_alleles: str(n), 7, "<"),
             Column("Min %Rank", lambda r: f"{r.min_rank_el:.3f}", 12, ">"),
@@ -433,42 +435,42 @@ def print_tc_report(report_df: pd.DataFrame, allele_panel: str = NETMHCPAN_REFER
         print_fixed_width_table(valid_df.itertuples(index=False), columns)
 
     n_ok = len(valid_df)
-    print(f"\nResumen T-citotoxico (MHC-I): {n_ok}/{len(report_df)} candidato(s) promiscuo(s) aprobado(s).")
+    print(f"\nCytotoxic-T summary (MHC-I): {n_ok}/{len(report_df)} promiscuous candidate(s) approved.")
 
 
 def _deduplicate_protein_mode_windows(traceback_df: pd.DataFrame) -> pd.DataFrame:
-    """Colapsa ventanas redundantes del modo proteina (ver docstring analogo en netmhciipan_engine)."""
+    """Collapse redundant protein-mode windows (see the analogous docstring in netmhciipan_engine)."""
     if traceback_df.empty:
         return traceback_df
 
     best_idx = traceback_df.groupby(
-        ["accession", "core_9aa", "n_alelos_promiscuos"], sort=False
+        ["accession", "core_9aa", "n_alleles_promiscuous"], sort=False
     )["min_rank_el"].idxmin()
     return traceback_df.loc[best_idx].sort_index().reset_index(drop=True)
 
 
 def build_traceback_report(report_df: pd.DataFrame, parent_df: pd.DataFrame) -> pd.DataFrame:
-    """Cruza los 'Candidato Valido' de MHC-I con su region de origen en la Fase 3/4.
+    """Cross-reference the MHC-I 'Valid Candidate' entries with their region of origin in Phase 3/4.
 
-    Analogo exacto a ``netmhciipan_engine.build_traceback_report`` (ver su
-    docstring para la logica completa de traceback por subcadena literal).
+    An exact analogue of ``netmhciipan_engine.build_traceback_report`` (see
+    its docstring for the full logic of traceback by literal substring).
 
     Args:
-        report_df: Salida de ``predict_netmhcpan``.
-        parent_df: Tabla de la Fase 3/4 (``union_df`` o el ``safe_df`` de
-            Fase 4), con ``accession``, ``start``, ``sequence``, ``origen`` y
-            columnas ``'{motor}_score'``.
+        report_df: Output of ``predict_netmhcpan``.
+        parent_df: The Phase 3/4 table (``union_df`` or Phase 4's
+            ``safe_df``), with ``accession``, ``start``, ``sequence``,
+            ``origin`` and ``'{engine}_score'`` columns.
 
     Returns:
-        DataFrame con columnas ``_TRACEBACK_BASE_COLUMNS`` mas
-        ``'{motor}_score'`` por cada motor presente en ``parent_df``.
+        A DataFrame with the ``_TRACEBACK_BASE_COLUMNS`` plus
+        ``'{engine}_score'`` for each engine present in ``parent_df``.
     """
     columns = _traceback_columns(parent_df)
 
     if report_df.empty or parent_df.empty:
         return pd.DataFrame(columns=columns)
 
-    valid_df = report_df[report_df["veredicto"] == "Candidato Valido"]
+    valid_df = report_df[report_df["verdict"] == "Valid Candidate"]
     if valid_df.empty:
         return pd.DataFrame(columns=columns)
 
@@ -479,8 +481,8 @@ def build_traceback_report(report_df: pd.DataFrame, parent_df: pd.DataFrame) -> 
         matches = parent_df[parent_df["sequence"].str.contains(candidate.sequence, regex=False, na=False)]
         if matches.empty:
             logger.warning(
-                "No se pudo trazar el candidato MHC-I '%s' de vuelta a ninguna region de la "
-                "Fase 3/4; se omite del reporte final enriquecido.",
+                "MHC-I candidate '%s' could not be traced back to any Phase 3/4 region; "
+                "it is left out of the final enriched report.",
                 candidate.sequence,
             )
             continue
@@ -494,10 +496,10 @@ def build_traceback_report(report_df: pd.DataFrame, parent_df: pd.DataFrame) -> 
                 "core_9aa": candidate.core_9aa,
                 "start": start_real,
                 "end": end_real,
-                "origen": parent.origen,
-                "n_alelos_promiscuos": candidate.n_alelos_promiscuos,
+                "origin": parent.origin,
+                "n_alleles_promiscuous": candidate.n_alleles_promiscuous,
                 "promiscuous_alleles": candidate.promiscuous_alleles,
-                "n_alelos_evaluados": candidate.n_alelos_evaluados,
+                "n_alleles_evaluated": candidate.n_alleles_evaluated,
                 "min_rank_el": candidate.min_rank_el,
             }
             for score_col in score_columns:

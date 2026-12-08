@@ -1,8 +1,8 @@
-"""Config raiz de pytest: solo garantiza que la raiz del repo este en sys.path
-para que los tests puedan importar 'pipeline' y 'src.*' sin instalar el
-paquete. No requiere ningun binario externo (BepiPred/EpiDope/BLAST+/
-NetMHCIIpan): los tests en tests/ cubren unicamente la logica pura de cada
-fase (parseo, fusion, calculo de umbrales), nunca invocan un subprocess real.
+"""Root pytest configuration: it only ensures the repo's root is on sys.path so
+the tests can import 'pipeline' and 'src.*' without installing the package. It
+requires no external binary (BepiPred/EpiDope/BLAST+/NetMHCIIpan): the tests in
+tests/ cover the pure logic of each phase alone (parsing, fusion, threshold
+computation) and never invoke a real subprocess.
 """
 
 import sys

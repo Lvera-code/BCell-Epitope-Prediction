@@ -12,7 +12,7 @@ any run), there is no universal conservation panel: conservation
 is relative to the strains/variants of the specific PATHOGEN under analysis, which
 changes from run to run. That is why this phase is entirely OPTIONAL and has
 no default database. It is activated only if the user passes
-`--panel-conservacion <fasta>` (see `pipeline.py`), an UNindexed multi-FASTA
+`--conservation-panel <fasta>` (see `pipeline.py`), an UNindexed multi-FASTA
 with reference sequences (other strains/clades/variants) of the same
 pathogen. Without the flag, the phase is skipped completely: unlike Phase 6
 (bnAb, which always runs and can legitimately return empty), here not
@@ -129,11 +129,11 @@ from src.utils.table_format import Column, print_fixed_width_table
 
 logger = setup_logger(__name__)
 
-# Umbrales del acantilado de cobertura terminal (ver ADR del modulo). No son
-# parametros de produccion que calibrar por panel -- describen la FORMA de un
-# artefacto de cola de cristalizacion/clonaje (interior ~solido, extremo
-# ~vacio), verificados sobre el panel de 17 estructuras (caso 4XAW y 2
-# controles negativos de 3NGB).
+# Thresholds of the terminal coverage cliff (see the module ADR). These are
+# not production parameters to be calibrated per panel -- they describe the
+# SHAPE of a crystallization/cloning tail artefact (a solid interior, an
+# almost empty end), verified over the panel of 17 structures (the 4XAW case
+# and two negative controls from 3NGB).
 _TERMINAL_TRIM_LOW_COVERAGE = 0.10
 _TERMINAL_TRIM_HIGH_COVERAGE = 0.80
 _TERMINAL_TRIM_MIN_RUN = 2
@@ -142,77 +142,78 @@ _TERMINAL_TRIM_MIN_HITS = 10
 
 
 def _panel_cache_dir(panel_fasta: Path) -> Path:
-    """Directorio de cache para la base BLAST indexada de este panel, por hash de CONTENIDO.
+    """Cache directory for this panel's indexed BLAST database, keyed by CONTENT hash.
 
-    Hash de contenido (no de ruta/mtime): si el usuario reusa el mismo path
-    con un FASTA distinto, o edita el panel entre corridas, el hash cambia y
-    se reindexa solo -- no hay forma de servir en silencio un indice
-    desactualizado.
+    A content hash rather than one of the path or mtime: if the user reuses
+    the same path with a different FASTA, or edits the panel between runs, the
+    hash changes and it reindexes by itself -- there is no way for a stale
+    index to be served silently.
     """
     content_hash = hashlib.sha256(panel_fasta.read_bytes()).hexdigest()[:16]
     return Settings.CONSERVATION_DB_CACHE_DIR / content_hash
 
 
 def _count_panel_sequences(panel_fasta: Path) -> int:
-    """Cuenta secuencias en el FASTA del panel (una linea '>' por secuencia)."""
+    """Count the sequences in the panel FASTA (one '>' line per sequence)."""
     with panel_fasta.open("r", encoding="utf-8") as fh:
         return sum(1 for line in fh if line.startswith(">"))
 
 
 def ensure_panel_db(panel_fasta_path: str) -> Tuple[Path, int]:
-    """Indexa (si hace falta) el panel de referencia con 'makeblastdb' y cachea el resultado.
+    """Index the reference panel with 'makeblastdb' if needed, and cache the result.
 
     Args:
-        panel_fasta_path: Ruta a un multi-FASTA SIN indexar (secuencias de
-            referencia -- otras cepas/clados/variantes -- del mismo patogeno
-            bajo analisis en esta corrida).
+        panel_fasta_path: Path to an UNINDEXED multi-FASTA (reference
+            sequences -- other strains, clades or variants -- of the same
+            pathogen under analysis in this run).
 
     Returns:
-        Tupla ``(db_prefix, n_panel_sequences)``: prefijo de la base BLAST
-        indexada (cacheada por hash de contenido, ver ``_panel_cache_dir`` --
-        si el archivo no cambio desde la ultima corrida, reusa el indice
-        existente sin volver a llamar a 'makeblastdb') y el numero total de
-        secuencias del panel (denominador de ``conservation_pct``).
+        The tuple ``(db_prefix, n_panel_sequences)``: the prefix of the
+        indexed BLAST database (cached by content hash, see
+        ``_panel_cache_dir`` -- if the file has not changed since the last
+        run, the existing index is reused without calling 'makeblastdb'
+        again), and the total number of sequences in the panel (the
+        denominator of ``conservation_pct``).
 
     Raises:
-        BlastExecutionError: Si el FASTA del panel no existe o esta vacio,
-            'makeblastdb' no esta en el PATH, o el proceso de indexado falla.
+        BlastExecutionError: If the panel FASTA does not exist or is empty,
+            'makeblastdb' is not on the PATH, or the indexing process fails.
     """
     panel_fasta = Path(panel_fasta_path)
     if not panel_fasta.is_file():
         raise BlastExecutionError(
-            f"No se encontro el FASTA del panel de conservacion en '{panel_fasta}'."
+            f"The conservation panel FASTA was not found at '{panel_fasta}'."
         )
     if shutil.which("makeblastdb") is None:
         raise BlastExecutionError(
-            "El binario 'makeblastdb' no esta disponible en el PATH (mismo paquete NCBI "
-            "BLAST+ que ya requiere 'blastp' para la Fase 4 -- ver README.md - Seccion de "
-            "Instalacion)."
+            "The 'makeblastdb' binary is not available on PATH (the same NCBI BLAST+ "
+            "package that 'blastp' already needs for Phase 4 -- see README.md - Installation "
+            "section)."
         )
 
     n_sequences = _count_panel_sequences(panel_fasta)
     if n_sequences == 0:
         raise BlastExecutionError(
-            f"El FASTA del panel de conservacion '{panel_fasta}' no contiene ninguna secuencia."
+            f"The conservation panel FASTA '{panel_fasta}' contains no sequence at all."
         )
 
     cache_dir = _panel_cache_dir(panel_fasta)
     db_prefix = cache_dir / "panel_db"
     if Path(f"{db_prefix}.phr").is_file():
-        logger.info("Panel de conservacion ya indexado (cache hit): %s", db_prefix)
+        logger.info("Conservation panel already indexed (cache hit): %s", db_prefix)
         return db_prefix, n_sequences
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     cmd = ["makeblastdb", "-in", str(panel_fasta), "-dbtype", "prot", "-out", str(db_prefix)]
-    logger.info("Indexando panel de conservacion (%d secuencia(s)): %s", n_sequences, " ".join(cmd))
+    logger.info("Indexing the conservation panel (%d sequence(s)): %s", n_sequences, " ".join(cmd))
     try:
         subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300)
     except subprocess.CalledProcessError as exc:
         raise BlastExecutionError(
-            f"makeblastdb termino con exit code {exc.returncode}: {(exc.stderr or '<sin stderr>')[:2000]}"
+            f"makeblastdb finished with exit code {exc.returncode}: {(exc.stderr or '<no stderr>')[:2000]}"
         ) from exc
     except subprocess.TimeoutExpired as exc:
-        raise BlastExecutionError("makeblastdb excedio el tiempo limite de 300s.") from exc
+        raise BlastExecutionError("makeblastdb exceeded the 300s time limit.") from exc
 
     return db_prefix, n_sequences
 
@@ -220,30 +221,30 @@ def ensure_panel_db(panel_fasta_path: str) -> Tuple[Path, int]:
 def _panel_breadth_by_query(
     hits: pd.DataFrame, query_lengths: pd.Series, identity_threshold: float, min_query_coverage: float
 ) -> pd.Series:
-    """Cuenta, por query, cuantas secuencias DISTINTAS del panel matchean por encima de los umbrales.
+    """Count, per query, how many DISTINCT panel sequences match above the thresholds.
 
-    A diferencia de ``blast_engine._max_identity_by_query`` (que busca el
-    MEJOR hit individual, para autoinmunidad), esta funcion mide amplitud:
-    cuantos miembros distintos del panel (``sseqid`` unicos) supera un
-    candidato, no solo el mas parecido -- ver rationale de amplitud vs.
-    mejor-hit en el docstring del modulo.
+    Unlike ``blast_engine._max_identity_by_query``, which looks for the BEST
+    individual hit for autoimmunity purposes, this function measures breadth:
+    how many distinct members of the panel (unique ``sseqid``) a candidate
+    passes, not merely the most similar one -- see the breadth versus best-hit
+    rationale in the module docstring.
 
     Args:
-        hits: DataFrame en formato ``-outfmt 6`` (mismas columnas que
+        hits: A DataFrame in ``-outfmt 6`` format (the same columns as
             ``blast_engine._OUTFMT6_COLUMNS``).
-        query_lengths: ``indice -> longitud (aa)`` del candidato consultado.
-        identity_threshold: Porcentaje de identidad minimo (inclusive) para
-            que un hit cuente contra una secuencia del panel.
-        min_query_coverage: Fraccion minima (0-1) de la longitud del
-            candidato que un alineamiento debe cubrir para contar (mismo
-            criterio anti-ruido que Fase 4, ver ADR en
-            ``Settings.BLAST_MIN_QUERY_COVERAGE``): sin este filtro, un
-            fragmento minusculo 100% identico por puro azar contaria igual
-            que un match real de longitud completa.
+        query_lengths: ``index -> length (aa)`` of the queried candidate.
+        identity_threshold: Minimum identity percentage (inclusive) for a hit
+            to count against a panel sequence.
+        min_query_coverage: Minimum fraction (0-1) of the candidate's length
+            an alignment must cover to count (the same anti-noise criterion as
+            Phase 4, see the ADR in
+            ``Settings.BLAST_MIN_QUERY_COVERAGE``): without this filter, a
+            minuscule fragment at 100% identity by pure chance would count the
+            same as a real full-length match.
 
     Returns:
-        Serie indexada por ``qseqid`` con el numero de secuencias distintas
-        del panel matcheadas. Vacia si ``hits`` esta vacio.
+        A Series indexed by ``qseqid`` holding the number of distinct panel
+        sequences matched. Empty if ``hits`` is empty.
     """
     if hits.empty:
         return pd.Series(dtype=int)
@@ -259,12 +260,12 @@ def _panel_breadth_by_query(
 
 
 def _query_position_coverage(group: pd.DataFrame, length: int) -> np.ndarray:
-    """Cobertura fraccional (0-1) por posicion 0-indexada de un query, sobre los hits de ``group``.
+    """Fractional coverage (0-1) per 0-indexed position of a query, over the hits in ``group``.
 
     Args:
-        group: Subconjunto de ``hits`` (formato ``-outfmt 6``) de UN solo
-            query, ya filtrado por ``pident >= identity_threshold``.
-        length: Longitud (aa) del query.
+        group: The subset of ``hits`` (``-outfmt 6`` format) for ONE query,
+            already filtered by ``pident >= identity_threshold``.
+        length: Length (aa) of the query.
     """
     coverage = np.zeros(length, dtype=float)
     for qstart, qend in zip(group["qstart"], group["qend"]):
@@ -275,26 +276,26 @@ def _query_position_coverage(group: pd.DataFrame, length: int) -> np.ndarray:
 
 
 def _detect_terminal_trim(coverage_frac: np.ndarray) -> Optional[Tuple[int, int]]:
-    """Nucleo (start, end) 0-indexado inclusive soportado por el panel, o ``None`` si no hay acantilado.
+    """The 0-indexed inclusive core (start, end) supported by the panel, or ``None`` if there is no cliff.
 
-    Ver ADR del modulo. Requiere un tramo contiguo, en UN extremo, de entre
-    ``_TERMINAL_TRIM_MIN_RUN`` y ``_TERMINAL_TRIM_MAX_RUN`` residuos con
-    cobertura por debajo de ``_TERMINAL_TRIM_LOW_COVERAGE``, y que el resto
-    del query (nucleo) tenga cobertura uniformemente por encima de
+    See the module ADR. It requires a contiguous stretch, at ONE end, of
+    between ``_TERMINAL_TRIM_MIN_RUN`` and ``_TERMINAL_TRIM_MAX_RUN`` residues
+    with coverage below ``_TERMINAL_TRIM_LOW_COVERAGE``, and the rest of the
+    query (the core) to have coverage uniformly above
     ``_TERMINAL_TRIM_HIGH_COVERAGE``.
 
-    El tope superior (``_TERMINAL_TRIM_MAX_RUN``) es la correccion a un falso
-    positivo real encontrado sobre el propio panel de validacion (candidato
-    nativo 312-324 de gp120/3NGB, region hipervariable del CD4bs): un tramo
-    de 5 residuos casi universales (ancla corta real) seguido de 8 residuos
-    con cobertura uniformemente baja (~5-6%, NO cercana a 0%) parece
-    superficialmente un acantilado, pero es variabilidad biologica real de
-    una region hipervariable -- la mayoria del peptido, no una cola breve --
-    no una cola no nativa de cristalizacion/clonaje (que en este mismo panel
-    mide 2 residuos, caso 4XAW). Un tramo de baja cobertura mas largo que
-    ``_TERMINAL_TRIM_MAX_RUN`` se trata como señal biologica real y NO se
-    recorta (ese extremo del query se mantiene, en vez de forzar un nucleo
-    corto y descartar la mayor parte del candidato).
+    The upper bound (``_TERMINAL_TRIM_MAX_RUN``) is the correction to a real
+    false positive found on the validation panel itself (the native candidate
+    312-324 of gp120/3NGB, a hypervariable region of the CD4bs): a stretch of
+    five nearly universal residues (a real short anchor) followed by eight
+    residues with uniformly low coverage (~5-6%, NOT close to 0%) looks
+    superficially like a cliff, but it is real biological variability of a
+    hypervariable region -- most of the peptide rather than a brief tail --
+    and not a non-native crystallization/cloning tail (which in this same
+    panel measures two residues, the 4XAW case). A low-coverage stretch longer
+    than ``_TERMINAL_TRIM_MAX_RUN`` is treated as real biological signal and
+    is NOT trimmed (that end of the query is kept, rather than forcing a short
+    core and discarding most of the candidate).
     """
     n = len(coverage_frac)
     lead = 0
@@ -326,12 +327,13 @@ def _native_core_conservation(
     identity_threshold: float,
     min_query_coverage: float,
 ) -> Dict[int, float]:
-    """Re-consulta BLASTp SOLO el sub-rango nativo detectado para cada candidato recortado.
+    """Re-query BLASTp over ONLY the native sub-range detected for each trimmed candidate.
 
-    Segunda pasada de BLASTp deliberadamente separada de la principal (mismo
-    patron que el re-chequeo de autotolerancia sobre ``sequence_f5`` en
-    ``pipeline.py``): son consultas distintas (subsecuencia, no la secuencia
-    completa del candidato), no tiene sentido mezclarlas en el mismo lote.
+    A second BLASTp pass kept deliberately separate from the main one (the
+    same pattern as the self-tolerance recheck over ``sequence_f5`` in
+    ``pipeline.py``): these are different queries (a subsequence, not the
+    candidate's full sequence), and there is no sense in mixing them into the
+    same batch.
     """
     trimmed_lengths = pd.Series(
         {idx: end - start + 1 for idx, (start, end) in trim_by_index.items()}
@@ -367,55 +369,55 @@ def run_conservation_filter(
     min_query_coverage: float = Settings.BLAST_MIN_QUERY_COVERAGE,
     detect_terminal_trim: bool = False,
 ) -> pd.DataFrame:
-    """Ejecuta BLASTp local de ``candidates_df`` contra el panel y anota amplitud de conservacion.
+    """Run local BLASTp of ``candidates_df`` against the panel and annotate breadth of conservation.
 
-    Reusa la misma seleccion dinamica de (``-task``, E-value) por tramo de
-    longitud que Fase 4 (``blast_engine._select_task``/``_select_evalue``),
-    en lotes por tramo homogeneo -- ver docstring de
-    ``blast_engine.run_blastp_filter`` para el detalle de esa logica, sin
-    duplicarlo aqui.
+    It reuses the same dynamic selection of (``-task``, E-value) by length
+    band as Phase 4 (``blast_engine._select_task``/``_select_evalue``), in
+    batches of homogeneous band -- see the docstring of
+    ``blast_engine.run_blastp_filter`` for the detail of that logic, which is
+    not duplicated here.
 
     Args:
-        candidates_df: Candidatos a anotar, con una columna ``sequence`` (se
-            usa tal cual con B-cell/HTL/CTL de Fase 4/5/5b -- no filtra
-            filas, solo agrega columnas).
-        panel_fasta_path: Ruta al multi-FASTA sin indexar del panel de
-            referencia (ver ``ensure_panel_db``).
-        identity_threshold: Porcentaje de identidad minimo (inclusive) para
-            que un hit cuente contra una secuencia del panel (default
+        candidates_df: Candidates to annotate, with a ``sequence`` column
+            (used verbatim with B-cell/HTL/CTL from Phases 4/5/5b -- it
+            filters no rows, it only adds columns).
+        panel_fasta_path: Path to the unindexed multi-FASTA of the reference
+            panel (see ``ensure_panel_db``).
+        identity_threshold: Minimum identity percentage (inclusive) for a hit
+            to count against a panel sequence (default
             ``Settings.CONSERVATION_IDENTITY_THRESHOLD``).
-        min_query_coverage: Fraccion minima (0-1) de cobertura de consulta
-            para que un hit cuente (default ``Settings.BLAST_MIN_QUERY_COVERAGE``,
-            mismo criterio que Fase 4).
-        detect_terminal_trim: Activa la deteccion del acantilado de
-            cobertura terminal (ver ADR del modulo). ``False`` por defecto:
-            SOLO tiene sentido mecanistico para candidatos B-cell derivados
-            de una estructura PDB (unicos que pueden llevar una cola no
-            nativa de cristalizacion/clonaje) -- verificado exhaustivamente
-            sobre los 62 candidatos B-cell/HTL/CTL reales de conservacion
-            del panel de validacion (3NGB, 4XAW): activarlo para HTL/CTL
-            genera 4 falsos positivos reales, uno por candidato (ventanas de
-            barrido de secuencia sobre la proteina completa, nunca un
-            constructo cristalizado -- cualquier "acantilado" ahi es
-            variabilidad de secuencia real en el borde arbitrario de esa
-            ventana, no una cola no nativa). El llamador (``pipeline.py``,
-            Fase 6b) lo activa unicamente para el bloque B-cell.
+        min_query_coverage: Minimum fraction (0-1) of query coverage for a hit
+            to count (default ``Settings.BLAST_MIN_QUERY_COVERAGE``, the same
+            criterion as Phase 4).
+        detect_terminal_trim: Enables detection of the terminal coverage cliff
+            (see the module ADR). ``False`` by default: it only makes
+            mechanistic sense for B-cell candidates derived from a PDB
+            structure (the only ones that can carry a non-native
+            crystallization/cloning tail) -- verified exhaustively over the 62
+            real B-cell/HTL/CTL conservation candidates of the validation
+            panel (3NGB, 4XAW): enabling it for HTL/CTL generates four real
+            false positives, one per candidate (sequence sweep windows over
+            the whole protein, never a crystallized construct -- any "cliff"
+            there is real sequence variability at that window's arbitrary
+            edge, not a non-native tail). The caller (``pipeline.py``, Phase
+            6b) enables it for the B-cell block alone.
 
     Returns:
-        Copia de ``candidates_df`` con 3 columnas nuevas: ``n_panel_matches``
-        (secuencias distintas del panel matcheadas), ``n_panel_total``
-        (tamaño del panel) y ``conservation_pct`` (``n_panel_matches /
-        n_panel_total * 100``, redondeado a 2 decimales); mas 3 columnas
-        informativas casi siempre vacias (``pd.NA``/``NaN``), pobladas solo
-        cuando se detecta un acantilado de cobertura terminal (ver ADR del
-        modulo): ``conservation_query_trim_start``/``_end`` (1-indexados
-        sobre ``sequence``, el sub-rango realmente soportado por el panel) y
-        ``conservation_pct_native_core`` (conservacion recalculada SOLO
-        sobre ese sub-rango). ``conservation_pct`` nunca se modifica por
-        esto -- sigue siendo el valor honesto sobre el candidato completo.
+        A copy of ``candidates_df`` with three new columns:
+        ``n_panel_matches`` (distinct panel sequences matched),
+        ``n_panel_total`` (the panel's size) and ``conservation_pct``
+        (``n_panel_matches / n_panel_total * 100``, rounded to two decimals);
+        plus three informative columns that are almost always empty
+        (``pd.NA``/``NaN``) and populated only when a terminal coverage cliff
+        is detected (see the module ADR):
+        ``conservation_query_trim_start``/``_end`` (1-indexed over
+        ``sequence``, the sub-range actually supported by the panel) and
+        ``conservation_pct_native_core`` (conservation recomputed over that
+        sub-range ALONE). ``conservation_pct`` is never altered by this -- it
+        remains the honest value over the whole candidate.
 
     Raises:
-        BlastExecutionError: Ver ``ensure_panel_db`` y
+        BlastExecutionError: See ``ensure_panel_db`` and
             ``blast_engine._run_blastp_batch``.
     """
     if candidates_df.empty:
@@ -437,13 +439,13 @@ def run_conservation_filter(
     for task, evalue in tiers.itertuples(index=False):
         tier_mask = (tasks == task) & (evalues == evalue)
         records = list(zip(result.index[tier_mask], result.loc[tier_mask, "sequence"]))
-        # A diferencia de Fase 4 (solo importa la identidad MAXIMA), esta
-        # fase cuenta la amplitud completa -- TODAS las secuencias del panel
-        # que pasan el umbral, no solo la mejor -- asi que el limite por
-        # defecto de BLAST (500 hits/query) truncaria en silencio el conteo
-        # de cualquier candidato conservado en mas del 17% del panel (ver
-        # docstring de ``blast_engine._run_blastp_batch``). Se pide
-        # explicitamente cubrir el panel entero.
+        # Unlike Phase 4, where only the MAXIMUM identity matters, this phase
+        # counts the full breadth -- ALL panel sequences that pass the
+        # threshold, not merely the best -- so BLAST's default limit (500
+        # hits per query) would silently truncate the count of any candidate
+        # conserved in more than 17% of the panel (see the docstring of
+        # ``blast_engine._run_blastp_batch``). Covering the whole panel is
+        # therefore requested explicitly.
         hits_frames.append(_run_blastp_batch(records, task, db_prefix, evalue, max_target_seqs=n_panel_total))
     non_empty_frames = [df for df in hits_frames if not df.empty]
     hits = pd.concat(non_empty_frames, ignore_index=True) if non_empty_frames else pd.DataFrame(columns=_OUTFMT6_COLUMNS)
@@ -454,11 +456,11 @@ def run_conservation_filter(
     result["n_panel_total"] = n_panel_total
     result["conservation_pct"] = (result["n_panel_matches"] / n_panel_total * 100.0).round(2)
 
-    # Deteccion del acantilado de cobertura terminal (ver ADR del modulo y
-    # docstring de ``detect_terminal_trim``): SOLO si el llamador la activa
-    # explicitamente (candidatos B-cell), sobre los hits que ya pasan
-    # identity_threshold, ANTES del filtro de cobertura minima de query (que
-    # es precisamente lo que el acantilado explica que se pierda).
+    # Detection of the terminal coverage cliff (see the module ADR and the
+    # docstring of ``detect_terminal_trim``): ONLY when the caller enables it
+    # explicitly (B-cell candidates), over the hits that already pass
+    # identity_threshold and BEFORE the minimum query coverage filter, which
+    # is precisely what the cliff explains away.
     trim_by_index: Dict[int, Tuple[int, int]] = {}
     if detect_terminal_trim and not hits.empty:
         pident_hits = hits[hits["pident"] >= identity_threshold]
@@ -486,11 +488,11 @@ def run_conservation_filter(
             result.loc[idx, "conservation_query_trim_end"] = end0 + 1
             result.loc[idx, "conservation_pct_native_core"] = native_core_pct[idx]
             logger.warning(
-                "Candidato '%s' (fila %d): acantilado de cobertura terminal detectado en el panel de "
-                "conservacion -- solo los residuos %d-%d (de %d) estan realmente soportados. "
-                "conservation_pct=%.2f%% (candidato completo) vs. conservation_pct_native_core=%.2f%% "
-                "(sub-rango soportado). Posible cola no nativa de cristalizacion/clonaje; revisar antes "
-                "de reportar la cifra sobre el candidato completo.",
+                "Candidate '%s' (row %d): terminal coverage cliff detected in the conservation "
+                "panel -- only residues %d-%d (of %d) are really supported. "
+                "conservation_pct=%.2f%% (whole candidate) vs. conservation_pct_native_core=%.2f%% "
+                "(supported sub-range). Possibly a non-native crystallization/cloning tail; check it "
+                "before reporting the figure for the whole candidate.",
                 result.loc[idx, "sequence"], idx, start0 + 1, end0 + 1, len(result.loc[idx, "sequence"]),
                 result.loc[idx, "conservation_pct"], native_core_pct[idx],
             )
@@ -499,18 +501,18 @@ def run_conservation_filter(
 
 
 def print_conservation_report(conservation_df: pd.DataFrame) -> None:
-    """Imprime el informe de amplitud de conservacion: candidatos ordenados de mas a menos conservado.
+    """Print the breadth-of-conservation report: candidates ordered from most to least conserved.
 
-    La tabla en consola omite candidatos con ``conservation_pct == 0`` (0%
-    de conservacion no es informacion accionable fila por fila -- son
-    ruido visual, no hallazgos) -- el CSV persistido (``final_path`` en
-    ``pipeline.py``) SIEMPRE tiene el 100% de los candidatos, 0% incluido,
-    mismo mecanismo que el truncado a ``_MAX_CONSOLE_ROWS`` de Fase 6/6c.
-    La media de conservacion se calcula sobre TODOS los candidatos (no solo
-    los mostrados), es una metrica real del set completo.
+    The console table omits candidates with ``conservation_pct == 0`` (0%
+    conservation is not actionable information row by row -- those are visual
+    noise rather than findings). The persisted CSV (``final_path`` in
+    ``pipeline.py``) ALWAYS holds 100% of the candidates, 0% included, the
+    same mechanism as the truncation to ``_MAX_CONSOLE_ROWS`` in Phases 6/6c.
+    The mean conservation is computed over ALL candidates (not only those
+    displayed), as a real metric of the complete set.
     """
     if conservation_df.empty:
-        print("No hay candidatos para evaluar conservacion.")
+        print("There are no candidates whose conservation could be evaluated.")
         return
 
     n_panel_total = int(conservation_df["n_panel_total"].iloc[0])
@@ -520,29 +522,29 @@ def print_conservation_report(conservation_df: pd.DataFrame) -> None:
     n_omitted = len(conservation_df) - len(displayed)
 
     if displayed.empty:
-        print(f"Ningun candidato conservado (0% en los {len(conservation_df)} evaluados). Detalle completo en el CSV.")
-        print(f"\nPanel de referencia: {n_panel_total} secuencia(s). Conservacion media: {mean_pct:.2f}%.")
+        print(f"No conserved candidate (0% across the {len(conservation_df)} evaluated). Full detail in the CSV.")
+        print(f"\nReference panel: {n_panel_total} sequence(s). Mean conservation: {mean_pct:.2f}%.")
         return
 
     seq_width = max(30, displayed["sequence"].str.len().max() + 2)
     columns = [
-        Column("Secuencia", lambda r: r.sequence, seq_width, "<"),
+        Column("Sequence", lambda r: r.sequence, seq_width, "<"),
         Column("Matches", lambda r: f"{r.n_panel_matches}/{r.n_panel_total}", 12, ">"),
-        Column("Conservacion (%)", lambda r: f"{r.conservation_pct:.2f}", 18, ">"),
+        Column("Conservation (%)", lambda r: f"{r.conservation_pct:.2f}", 18, ">"),
     ]
     ordered = displayed.sort_values("conservation_pct", ascending=False)
     print_fixed_width_table(ordered.itertuples(index=False), columns)
     if n_omitted:
-        print(f"({n_omitted} candidato(s) con 0% de conservacion omitido(s) de la tabla -- ver CSV para el detalle completo.)")
+        print(f"({n_omitted} candidate(s) with 0% conservation left out of the table -- see the CSV for the full detail.)")
 
-    print(f"\nPanel de referencia: {n_panel_total} secuencia(s). Conservacion media: {mean_pct:.2f}%.")
+    print(f"\nReference panel: {n_panel_total} sequence(s). Mean conservation: {mean_pct:.2f}%.")
 
     if "conservation_pct_native_core" in conservation_df.columns:
         trimmed = conservation_df[conservation_df["conservation_pct_native_core"].notna()]
         for row in trimmed.itertuples():
             print(
-                f"  [AVISO] '{row.sequence}': acantilado de cobertura terminal detectado -- solo "
-                f"{row.conservation_query_trim_start}-{row.conservation_query_trim_end} esta soportado "
-                f"por el panel. conservation_pct={row.conservation_pct:.2f}% (candidato completo) vs. "
-                f"conservation_pct_native_core={row.conservation_pct_native_core:.2f}% (sub-rango nativo)."
+                f"  [WARNING] '{row.sequence}': terminal coverage cliff detected -- only "
+                f"{row.conservation_query_trim_start}-{row.conservation_query_trim_end} is supported "
+                f"by the panel. conservation_pct={row.conservation_pct:.2f}% (whole candidate) vs. "
+                f"conservation_pct_native_core={row.conservation_pct_native_core:.2f}% (native sub-range)."
             )

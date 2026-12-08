@@ -42,34 +42,35 @@ from src.engines.epitope_mapping import extract_epitope_regions
 from src.engines.epitope_mapping import print_epitope_table as _print_epitope_table
 from src.utils.exceptions import BepiPredExecutionError
 from src.utils.logger_config import setup_logger
+from src.utils.resource_limits import memory_limit_preexec_fn
 
 logger = setup_logger(__name__)
 
-# Columnas confirmadas empiricamente en el raw_output.csv real de BepiPred-3.0
-# (ver ADR arriba). Si una version futura de BepiPred cambia el esquema,
-# `_load_raw_scores` falla con un error que lista las columnas reales
-# encontradas, en vez de un KeyError opaco.
+# Columns confirmed empirically in BepiPred-3.0's real raw_output.csv (see the
+# ADR above). If a future version of BepiPred changes the schema,
+# `_load_raw_scores` fails with an error listing the real columns found rather
+# than an opaque KeyError.
 ACCESSION_COLUMN = "Accession"
 SCORE_COLUMN = "BepiPred-3.0 score"
 
-# Nombre de columna de residuo confirmado en el codigo fuente oficial
-# (bp3/bepipred3.py::create_csvfile). Se mantienen alternativas como
-# fallback best-effort por si una version futura renombra la columna.
+# Residue column name confirmed in the official source code
+# (bp3/bepipred3.py::create_csvfile). Alternatives are kept as a best-effort
+# fallback in case a future version renames the column.
 RESIDUE_COLUMN_CANDIDATES = ("Residue", "residue", "Residues", "AA", "aa")
 
 
 class BepiPredEngine(BaseEngine[str, pd.DataFrame]):
-    """Ejecuta BepiPred-3.0 LOCALMENTE (subprocess) para cada FASTA de entrada.
+    """Run BepiPred-3.0 LOCALLY (subprocess) for each input FASTA.
 
-    Uso exclusivo de inferencia cruda: no aplica threshold ni top_n aqui mas
-    alla de lo estrictamente necesario para satisfacer el CLI (ver
-    :func:`extract_epitopes` para el filtrado local de Fase 3).
+    For raw inference only: it applies neither threshold nor top_n here beyond
+    what the CLI strictly requires (see :func:`extract_epitopes` for Phase 3's
+    local filtering).
 
-    Validacion de entorno: antes de lanzar el subproceso se comprueba que el
-    script ``bepipred3_CLI.py`` exista en ``Settings.BEPIPRED_HOME``. Si no
-    esta presente, se lanza :class:`BepiPredExecutionError` con un mensaje
-    claro (incluyendo el enlace de descarga oficial) en vez de dejar que el
-    proceso colapse con un ``FileNotFoundError`` opaco.
+    Environment validation: before launching the subprocess it checks that the
+    ``bepipred3_CLI.py`` script exists in ``Settings.BEPIPRED_HOME``. If it is
+    not present, :class:`BepiPredExecutionError` is raised with a clear
+    message (including the official download link) rather than letting the
+    process collapse with an opaque ``FileNotFoundError``.
     """
 
     def __init__(
@@ -84,53 +85,55 @@ class BepiPredEngine(BaseEngine[str, pd.DataFrame]):
 
     @property
     def cli_script(self) -> Path:
-        """Ruta resuelta al script ``bepipred3_CLI.py`` de la instalacion local."""
+        """The resolved path to the local installation's ``bepipred3_CLI.py`` script."""
         return self._cli_script
 
     @property
     def python_bin(self) -> str:
-        """Interprete de Python configurado para invocar el CLI de BepiPred."""
+        """The Python interpreter configured to invoke BepiPred's CLI."""
         return self._python_bin
 
     def _validate_installation(self) -> None:
-        """Comprueba que el CLI local de BepiPred-3.0 este instalado y accesible.
+        """Check that BepiPred-3.0's local CLI is installed and reachable.
 
         Raises:
-            BepiPredExecutionError: Con un mensaje accionable (incluyendo el
-                enlace de descarga oficial) si el script no existe. Es la
-                unica forma en que esta clase reporta una instalacion
-                faltante: nunca deja escapar un ``FileNotFoundError`` crudo.
+            BepiPredExecutionError: With an actionable message (including the
+                official download link) if the script does not exist. This is
+                the only way this class reports a missing installation: it
+                never lets a raw ``FileNotFoundError`` escape.
         """
         if not self._cli_script.is_file():
             raise BepiPredExecutionError(
-                "No se encontro la instalacion local de BepiPred-3.0 en "
-                f"'{self._cli_script}'. Por restricciones de licencia academica, "
-                "DTU Health Tech no permite redistribuir el codigo fuente: debes "
-                "descargarlo manualmente desde "
-                f"{Settings.BEPIPRED_DOWNLOAD_URL} , descomprimirlo en la raiz del "
-                "proyecto como 'bepipred-3.0b.src/' (o apuntar la variable de "
-                "entorno BEPIPRED_HOME a su ubicacion) y volver a intentarlo. "
-                "Ver README.md - Seccion de Instalacion."
+                "The local BepiPred-3.0 installation was not found at "
+                f"'{self._cli_script}'. Because of academic licence restrictions, "
+                "DTU Health Tech does not allow the source code to be redistributed: you have "
+                "to download it by hand from "
+                f"{Settings.BEPIPRED_DOWNLOAD_URL} , unpack it at the project root "
+                "as 'bepipred-3.0b.src/' (or point the BEPIPRED_HOME environment "
+                "variable at its location) and try again. "
+                "See README.md - Installation section."
             )
 
     def run(self, items: Sequence[str], output_dir: Optional[Path] = None) -> List[pd.DataFrame]:
-        """Corre BepiPred-3.0 localmente sobre cada ruta FASTA de ``items``.
+        """Run BepiPred-3.0 locally over each FASTA path in ``items``.
 
         Args:
-            items: Rutas locales a archivos FASTA a procesar.
-            output_dir: Carpeta donde guardar los artefactos crudos generados
-                por BepiPred-3.0 para cada FASTA de ``items`` (subcarpeta por
-                ``stem``). Si es ``None``, usa ``Settings.BEPIPRED_OUTPUT_DIR``.
+            items: Local paths to the FASTA files to process.
+            output_dir: Directory in which to save the raw artefacts
+                BepiPred-3.0 generates for each FASTA of ``items`` (one
+                subdirectory per ``stem``). If ``None``, it uses
+                ``Settings.BEPIPRED_OUTPUT_DIR``.
 
         Returns:
-            Lista de DataFrames con los scores crudos por residuo (una fila
-            por residuo, columnas ``Accession`` / ``BepiPred-3.0 score`` como
-            minimo), en el mismo orden que ``items``, sin ningun filtrado.
+            A list of DataFrames holding the raw per-residue scores (one row
+            per residue, with at least the columns ``Accession`` /
+            ``BepiPred-3.0 score``), in the same order as ``items``, without
+            any filtering.
 
         Raises:
-            BepiPredExecutionError: Si la instalacion local no existe, el
-                subproceso falla, excede el timeout, o la salida no tiene el
-                formato esperado.
+            BepiPredExecutionError: If the local installation does not exist,
+                the subprocess fails, it exceeds the timeout, or the output is
+                not in the expected format.
         """
         self._validate_installation()
 
@@ -145,7 +148,7 @@ class BepiPredEngine(BaseEngine[str, pd.DataFrame]):
     def _run_single(self, fasta_path: str, result_dir: Optional[Path] = None) -> pd.DataFrame:
         fasta = Path(fasta_path)
         if not fasta.is_file():
-            raise FileNotFoundError(f"No se encontro el FASTA de entrada: {fasta}")
+            raise FileNotFoundError(f"The input FASTA was not found: {fasta}")
 
         result_dir = result_dir or (Settings.BEPIPRED_OUTPUT_DIR / fasta.stem)
         result_dir.mkdir(parents=True, exist_ok=True)
@@ -158,7 +161,7 @@ class BepiPredEngine(BaseEngine[str, pd.DataFrame]):
             "-t", str(Settings.BEPIPRED_THRESHOLD),
         ]
 
-        logger.info("Ejecutando BepiPred-3.0 local para '%s': %s", fasta.name, " ".join(cmd))
+        logger.info("Running BepiPred-3.0 locally for '%s': %s", fasta.name, " ".join(cmd))
         try:
             subprocess.run(
                 cmd,
@@ -167,17 +170,18 @@ class BepiPredEngine(BaseEngine[str, pd.DataFrame]):
                 capture_output=True,
                 text=True,
                 timeout=Settings.BEPIPRED_TIMEOUT_SECONDS,
+                preexec_fn=memory_limit_preexec_fn(Settings.BEPIPRED_MAX_MEMORY_MB),
             )
         except subprocess.CalledProcessError as exc:
             raise BepiPredExecutionError(
-                f"BepiPred-3.0 termino con exit code {exc.returncode} para '{fasta.name}'. "
-                f"stderr: {(exc.stderr or '<vacio>')[:2000]}"
+                f"BepiPred-3.0 finished with exit code {exc.returncode} for '{fasta.name}'. "
+                f"stderr: {(exc.stderr or '<empty>')[:2000]}"
             ) from exc
         except subprocess.TimeoutExpired as exc:
             raise BepiPredExecutionError(
-                f"BepiPred-3.0 excedio el tiempo limite de {Settings.BEPIPRED_TIMEOUT_SECONDS}s "
-                f"para '{fasta.name}'. Aumenta BEPIPRED_TIMEOUT_SECONDS si la secuencia es muy larga "
-                "o el hardware es lento (CPU vs GPU)."
+                f"BepiPred-3.0 exceeded the {Settings.BEPIPRED_TIMEOUT_SECONDS}s time limit "
+                f"for '{fasta.name}'. Raise BEPIPRED_TIMEOUT_SECONDS if the sequence is very long "
+                "or the hardware is slow (CPU vs GPU)."
             ) from exc
 
         csv_path = self._locate_raw_output(result_dir)
@@ -185,12 +189,12 @@ class BepiPredEngine(BaseEngine[str, pd.DataFrame]):
 
     @staticmethod
     def _locate_raw_output(result_dir: Path) -> Path:
-        """Ubica el CSV de scores crudos dentro de los artefactos generados.
+        """Locate the raw score CSV among the generated artefacts.
 
-        Primero intenta el nombre que usa el codigo fuente oficial
-        (``Settings.BEPIPRED_RAW_OUTPUT_FILENAME``). Si una
-        version futura de BepiPred lo renombra, cae a cualquier ``.csv``
-        presente y lo loggea para que quede registro de la desviacion.
+        It first tries the name the official source code uses
+        (``Settings.BEPIPRED_RAW_OUTPUT_FILENAME``). If a future version of
+        BepiPred renames it, it falls back to any ``.csv`` present and logs
+        that, so the deviation is on record.
         """
         primary = list(result_dir.rglob(Settings.BEPIPRED_RAW_OUTPUT_FILENAME))
         if primary:
@@ -200,13 +204,13 @@ class BepiPredEngine(BaseEngine[str, pd.DataFrame]):
         if not candidates:
             found = sorted(p.name for p in result_dir.rglob("*") if p.is_file())
             raise BepiPredExecutionError(
-                f"No se encontro ningun CSV de salida en '{result_dir}'. "
-                f"Archivos generados por BepiPred-3.0: {found or '<ninguno>'}."
+                f"No output CSV was found at '{result_dir}'. "
+                f"Files produced by BepiPred-3.0: {found or '<none>'}."
             )
 
         logger.warning(
-            "No se encontro '%s' en '%s'; usando '%s' como fallback. "
-            "Verifica si la version de BepiPred renombro el archivo de salida.",
+            "'%s' was not found at '%s'; '%s' is used as a fallback. "
+            "Check whether this BepiPred version renamed the output file.",
             Settings.BEPIPRED_RAW_OUTPUT_FILENAME,
             result_dir,
             candidates[0].name,
@@ -220,8 +224,8 @@ class BepiPredEngine(BaseEngine[str, pd.DataFrame]):
         missing = {ACCESSION_COLUMN, SCORE_COLUMN} - set(df.columns)
         if missing:
             raise BepiPredExecutionError(
-                f"El CSV de salida '{csv_path}' no contiene las columnas confirmadas "
-                f"{sorted(missing)}. Columnas encontradas: {list(df.columns)}."
+                f"The output CSV '{csv_path}' does not hold the confirmed columns "
+                f"{sorted(missing)}. Columns found: {list(df.columns)}."
             )
         return df
 
@@ -233,48 +237,47 @@ def extract_epitopes(
     window_size: int = Settings.BEPIPRED_WINDOW_SIZE,
     max_gap_residues: int = Settings.BEPIPRED_MAX_GAP_RESIDUES,
 ) -> pd.DataFrame:
-    """Fase 3: mapea regiones de epitopo con una ventana deslizante tolerante a gaps.
+    """Phase 3: map epitope regions with a gap-tolerant sliding window.
 
-    Logica 100% local. La posicion de cada residuo se deriva del orden de las
-    filas dentro de cada ``Accession`` (1-indexado), no de una columna de
-    posicion.
+    Entirely local logic. Each residue's position is derived from the order of
+    the rows within each ``Accession`` (1-indexed) rather than from a position
+    column.
 
-    Algoritmo (por ``Accession``, paso de la ventana = 1 residuo):
+    The algorithm (per ``Accession``, with a window step of 1 residue):
 
-    1. Para cada posicion, evalua la ventana de ``window_size`` residuos que
-       comienza ahi: es "valida" si a lo sumo ``max_gap_residues`` residuos
-       individuales caen por debajo de ``threshold`` Y el score medio de la
-       ventana completa es ``>= threshold``. Esto evita que un unico residuo
-       debil descarte un epitopo real (a diferencia de exigir que los
-       ``window_size`` residuos esten TODOS por encima del umbral).
-    2. Las ventanas validas que se solapan o son adyacentes se fusionan en
-       una unica region antigenica continua.
-    3. Cada region fusionada se reporta como epitopo si su longitud final es
-       ``>= min_length`` (con ``mean_score``/``max_score`` calculados sobre
-       todos los residuos de la region fusionada, no solo la ventana de
-       origen).
+    1. For each position, it evaluates the window of ``window_size`` residues
+       starting there: it is "valid" if at most ``max_gap_residues``
+       individual residues fall below ``threshold`` AND the mean score of the
+       whole window is ``>= threshold``. This keeps a single weak residue from
+       discarding a real epitope (unlike requiring ALL ``window_size``
+       residues to be above the threshold).
+    2. Valid windows that overlap or are adjacent are merged into a single
+       continuous antigenic region.
+    3. Each merged region is reported as an epitope if its final length is
+       ``>= min_length`` (with ``mean_score``/``max_score`` computed over
+       every residue of the merged region, not only the originating window).
 
     Args:
-        raw_scores_df: DataFrame crudo devuelto por ``BepiPredEngine.run``.
-        threshold: Score minimo (inclusive) para considerar un residuo o una
-            ventana como parte de un epitopo candidato.
-        min_length: Longitud minima (en residuos) de una region fusionada
-            para reportarse como epitopo.
-        window_size: Tamano de la ventana deslizante (footprint minimo de
-            reconocimiento de celula B; 9 aa por defecto).
-        max_gap_residues: Numero maximo de residuos por debajo de
-            ``threshold`` tolerados dentro de una misma ventana.
+        raw_scores_df: The raw DataFrame returned by ``BepiPredEngine.run``.
+        threshold: Minimum score (inclusive) for a residue or a window to be
+            considered part of a candidate epitope.
+        min_length: Minimum length (in residues) for a merged region to be
+            reported as an epitope.
+        window_size: Size of the sliding window (the minimum B-cell
+            recognition footprint; 9 aa by default).
+        max_gap_residues: Maximum number of residues below ``threshold``
+            tolerated inside one window.
 
     Returns:
-        DataFrame con una fila por region de epitopo: ``accession``,
-        ``start``, ``end``, ``length``, ``mean_score``, ``max_score`` y
-        ``sequence`` (vacio si no se pudo resolver la columna de residuo).
+        A DataFrame with one row per epitope region: ``accession``, ``start``,
+        ``end``, ``length``, ``mean_score``, ``max_score`` and ``sequence``
+        (empty if the residue column could not be resolved).
     """
     missing = {ACCESSION_COLUMN, SCORE_COLUMN} - set(raw_scores_df.columns)
     if missing:
         raise BepiPredExecutionError(
-            f"El DataFrame de entrada no contiene las columnas requeridas {sorted(missing)}. "
-            f"Columnas encontradas: {list(raw_scores_df.columns)}."
+            f"The input DataFrame does not hold the required columns {sorted(missing)}. "
+            f"Columns found: {list(raw_scores_df.columns)}."
         )
 
     return extract_epitope_regions(
@@ -290,8 +293,8 @@ def extract_epitopes(
 
 
 def print_epitope_table(epitopes_df: pd.DataFrame) -> None:
-    """Imprime la tabla final de epitopos filtrados (BepiPred-3.0) en consola."""
+    """Print the final table of filtered epitopes (BepiPred-3.0) to the console."""
     _print_epitope_table(
         epitopes_df,
-        empty_message="No se encontraron epitopos que superen el threshold y la longitud minima.",
+        empty_message="No epitopes above the threshold and the minimum length were found.",
     )

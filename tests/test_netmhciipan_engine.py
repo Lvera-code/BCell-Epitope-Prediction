@@ -1,10 +1,10 @@
-"""Tests de la Fase 5 (src/engines/netmhciipan_engine.py): parseo de .xls, exclusion de
-alelos invertidos, veredicto de promiscuidad, traceback a la Fase 3/4 y deduplicacion de
-ventanas del modo proteina.
+"""Tests of Phase 5 (src/engines/netmhciipan_engine.py): .xls parsing, exclusion of
+inverted alleles, the promiscuity verdict, traceback to Phase 3/4 and deduplication of
+protein-mode windows.
 
-Logica 100% local: ``_parse_xls`` se prueba escribiendo un .xls sintetico con el mismo
-formato de 2 filas de cabecera que produce el binario real (comentario + nombres de alelo
-+ nombres de columna), sin invocar NetMHCIIpan ni ningun subprocess.
+Entirely local logic: ``_parse_xls`` is tested by writing a synthetic .xls with the
+same two header rows the real binary produces (a comment plus the allele names plus
+the column names), without invoking NetMHCIIpan or any subprocess.
 """
 
 import math
@@ -17,17 +17,18 @@ from src.engines.netmhciipan_engine import (
     _MAX_PEPTIDE_MODE_LENGTH,
     _parse_xls,
     build_traceback_report,
+    print_traceback_table,
     validate_allele_extra,
 )
 
 
 def _write_xls(tmp_path, alleles, rows):
-    """Construye un .xls sintetico con el mismo formato que devuelve el binario real.
+    """Build a synthetic .xls in the same format the real binary returns.
 
     Args:
-        alleles: lista de nombres de alelo, en el orden del panel '-a'.
-        rows: lista de (peptido, [(core, inverted, rank_el), ...]) -una tupla por alelo,
-            mismo orden que ``alleles``-.
+        alleles: a list of allele names, in the order of the '-a' panel.
+        rows: a list of (peptide, [(core, inverted, rank_el), ...]) -- one tuple per
+            allele, in the same order as ``alleles``.
     """
     n = len(alleles)
     comment_line = "#/fake/NetMHCIIpan-4.3 -p -f peptides.pep -a " + ",".join(alleles)
@@ -47,10 +48,10 @@ def _write_xls(tmp_path, alleles, rows):
     return path
 
 
-# --- _parse_xls: exclusion de alelos invertidos desde el calculo -----------------------
+# --- _parse_xls: excluding inverted alleles from the computation ---------------------
 
 
-def test_parse_xls_alelo_ganador_normal_no_se_modifica(tmp_path):
+def test_parse_xls_normal_winning_allele_is_not_altered(tmp_path):
     alleles = ["A1", "A2", "A3"]
     rows = [("PEPTIDEONE9AA", [("PTIDEONE9", 0, 0.5), ("EONE9AAXX", 0, 3.0), ("XXX9AAYYY", 0, 8.0)])]
     xls_path = _write_xls(tmp_path, alleles, rows)
@@ -59,19 +60,19 @@ def test_parse_xls_alelo_ganador_normal_no_se_modifica(tmp_path):
 
     assert len(result) == 1
     row = result.iloc[0]
-    assert row["core_9aa"] == "PTIDEONE9"  # el de menor Rank_EL (0.5)
+    assert row["core_9aa"] == "PTIDEONE9"  # the one with the lowest Rank_EL (0.5)
     assert row["min_rank_el"] == pytest.approx(0.5)
 
 
-def test_parse_xls_excluye_alelo_invertido_aunque_tenga_mejor_rank(tmp_path):
-    # El alelo con MEJOR (menor) Rank_EL esta invertido: no debe ganar ni contar.
+def test_parse_xls_excludes_an_inverted_allele_even_with_a_better_rank(tmp_path):
+    # The allele with the BEST (lowest) Rank_EL is inverted: it must neither win nor count.
     alleles = ["A1", "A2", "A3"]
     rows = [
         (
             "PEPTIDEONE9AA",
             [
-                ("INVERTEDCORE", 1, 0.1),  # mejor rank de todos, pero invertido -> se ignora
-                ("PTIDEONE9NORMAL", 0, 2.0),  # mejor rank ENTRE LOS NORMALES
+                ("INVERTEDCORE", 1, 0.1),  # the best rank of all, but inverted -> ignored
+                ("PTIDEONE9NORMAL", 0, 2.0),  # the best rank AMONG THE NORMAL ONES
                 ("XXXNORMALYYY", 0, 8.0),
             ],
         )
@@ -85,12 +86,12 @@ def test_parse_xls_excluye_alelo_invertido_aunque_tenga_mejor_rank(tmp_path):
     assert row["min_rank_el"] == pytest.approx(2.0)
 
 
-def test_parse_xls_veredicto_usa_solo_promiscuidad_normal(tmp_path):
+def test_parse_xls_verdict_uses_normal_promiscuity_only(tmp_path):
     weak = Settings.NETMHCIIPAN_RANK_WEAK
     min_alleles = Settings.NETMHCIIPAN_MIN_PROMISCUOUS_ALLELES
     alleles = [f"A{i}" for i in range(1, 6)]  # 5 alelos
-    # 2 normales bajo el umbral + 3 invertidos bajo el umbral: total=5 (pasaria
-    # con la logica vieja de min_alleles=3), pero normal=2 < 3 -> debe rechazarse.
+    # Two normal below the threshold plus three inverted below it: total = 5 (which
+    # would pass under the old min_alleles=3 logic), but normal = 2 < 3 -> it must be rejected.
     rows = [
         (
             "PEPTIDEXXXXXXXXX",
@@ -108,12 +109,12 @@ def test_parse_xls_veredicto_usa_solo_promiscuidad_normal(tmp_path):
     result = _parse_xls(xls_path, n_alleles=5, allele_names=alleles)
 
     row = result.iloc[0]
-    assert row["n_alelos_promiscuos"] == 2
-    assert min_alleles == 3  # supuesto del test: confirma el default de Settings
-    assert row["veredicto"] == "Rechazado"
+    assert row["n_alleles_promiscuous"] == 2
+    assert min_alleles == 3  # the test's assumption: it confirms the Settings default
+    assert row["verdict"] == "Rejected"
 
 
-def test_parse_xls_veredicto_valido_con_suficientes_alelos_normales(tmp_path):
+def test_parse_xls_verdict_valid_with_enough_normal_alleles(tmp_path):
     weak = Settings.NETMHCIIPAN_RANK_WEAK
     alleles = [f"A{i}" for i in range(1, 4)]
     rows = [
@@ -126,11 +127,11 @@ def test_parse_xls_veredicto_valido_con_suficientes_alelos_normales(tmp_path):
 
     result = _parse_xls(xls_path, n_alleles=3, allele_names=alleles)
 
-    assert result.iloc[0]["n_alelos_promiscuos"] == 3
-    assert result.iloc[0]["veredicto"] == "Candidato Valido"
+    assert result.iloc[0]["n_alleles_promiscuous"] == 3
+    assert result.iloc[0]["verdict"] == "Valid Candidate"
 
 
-def test_parse_xls_todos_los_alelos_invertidos_no_inventa_core_normal(tmp_path):
+def test_parse_xls_with_every_allele_inverted_invents_no_normal_core(tmp_path):
     alleles = ["A1", "A2"]
     rows = [("PEPTIDEXXXXXXXXX", [("COREINV1", 1, 0.5), ("COREINV2", 1, 0.8)])]
     xls_path = _write_xls(tmp_path, alleles, rows)
@@ -138,53 +139,53 @@ def test_parse_xls_todos_los_alelos_invertidos_no_inventa_core_normal(tmp_path):
     result = _parse_xls(xls_path, n_alleles=2, allele_names=alleles)
 
     row = result.iloc[0]
-    assert row["n_alelos_promiscuos"] == 0
+    assert row["n_alleles_promiscuous"] == 0
     assert math.isinf(row["min_rank_el"])
-    assert row["veredicto"] == "Rechazado"
+    assert row["verdict"] == "Rejected"
 
 
-def test_parse_xls_formato_inesperado_lanza_error(tmp_path):
+def test_parse_xls_unexpected_format_raises_error(tmp_path):
     from src.utils.exceptions import ImmunogenicityExecutionError
 
     bad_path = tmp_path / "bad.xls"
-    bad_path.write_text("linea1\nlinea2\ncolumna_rara\tsin\tel\tformato\tesperado\n")
+    bad_path.write_text("line1\nline2\nodd_column\twithout\tthe\texpected\tformat\n")
 
     with pytest.raises(ImmunogenicityExecutionError):
         _parse_xls(bad_path, n_alleles=27, allele_names=[f"A{i}" for i in range(27)])
 
 
-# --- build_traceback_report: traceback de coordenadas -----------------------------------
+# --- build_traceback_report: coordinate traceback -----------------------------------
 
 
-def _parent_df(accession, start, sequence, origen="Consenso", bp=0.5, ed=0.5):
+def _parent_df(accession, start, sequence, origin="Consensus", bp=0.5, ed=0.5):
     return pd.DataFrame(
         {
             "accession": [accession],
             "start": [start],
             "end": [start + len(sequence) - 1],
             "sequence": [sequence],
-            "origen": [origen],
+            "origin": [origin],
             "bepipred_score": [bp],
             "epidope_score": [ed],
         }
     )
 
 
-def _report_row(sequence, core, n_prom, min_rank, veredicto="Candidato Valido", n_eval=27, promiscuous_alleles="A1,A2,A3"):
+def _report_row(sequence, core, n_prom, min_rank, verdict="Valid Candidate", n_eval=27, promiscuous_alleles="A1,A2,A3"):
     return {
         "sequence": sequence,
         "core_9aa": core,
-        "n_alelos_evaluados": n_eval,
-        "n_alelos_promiscuos": n_prom,
+        "n_alleles_evaluated": n_eval,
+        "n_alleles_promiscuous": n_prom,
         "promiscuous_alleles": promiscuous_alleles,
         "min_rank_el": min_rank,
-        "veredicto": veredicto,
+        "verdict": verdict,
     }
 
 
-def test_traceback_recalcula_coordenadas_absolutas():
+def test_traceback_recomputes_absolute_coordinates():
     parent = _parent_df("ACC1", 100, "AAABBBCCCDDDEEEFFFGGGHHH")
-    # 'CCCDDDEEE' esta en el offset 6 del padre -> start real = 100 + 6 = 106.
+    # 'CCCDDDEEE' sits at offset 6 of the parent -> the real start = 100 + 6 = 106.
     report = pd.DataFrame([_report_row("CCCDDDEEE", "CCCDDDEEE", 3, 0.5)])
 
     result = build_traceback_report(report, parent)
@@ -196,22 +197,22 @@ def test_traceback_recalcula_coordenadas_absolutas():
     assert row["end"] == 114
 
 
-def test_traceback_candidato_sin_match_se_omite_con_warning(caplog):
+def test_traceback_candidate_without_a_match_is_skipped_with_a_warning(caplog):
     parent = _parent_df("ACC1", 1, "AAABBBCCC")
     report = pd.DataFrame([_report_row("ZZZZZZZZZ", "ZZZZZZZZZ", 3, 0.5)])
 
     result = build_traceback_report(report, parent)
 
     assert result.empty
-    assert "no se pudo trazar" in caplog.text.lower()
+    assert "could not be traced back" in caplog.text.lower()
 
 
-def test_traceback_ignora_filas_rechazadas():
+def test_traceback_ignores_rejected_rows():
     parent = _parent_df("ACC1", 1, "AAABBBCCCDDD")
     report = pd.DataFrame(
         [
-            _report_row("AAABBBCCC", "AAABBBCCC", 3, 0.5, veredicto="Candidato Valido"),
-            _report_row("BBBCCCDDD", "BBBCCCDDD", 1, 5.0, veredicto="Rechazado"),
+            _report_row("AAABBBCCC", "AAABBBCCC", 3, 0.5, verdict="Valid Candidate"),
+            _report_row("BBBCCCDDD", "BBBCCCDDD", 1, 5.0, verdict="Rejected"),
         ]
     )
 
@@ -221,18 +222,18 @@ def test_traceback_ignora_filas_rechazadas():
     assert result.iloc[0]["sequence_f5"] == "AAABBBCCC"
 
 
-def test_traceback_camino2_sin_columnas_de_motores_de_secuencia():
-    # Camino 2 (PDB en modo 'structure_only'): la tabla de consenso de Fase 3
-    # solo trae columnas de motores estructurales, sin 'bepipred_score' ni
-    # 'epidope_score' -- build_traceback_report no debe asumir que existen
-    # (antes de generalizar _TRACEBACK_COLUMNS esto rompia con AttributeError).
+def test_traceback_route2_without_sequence_engine_columns():
+    # Route 2 (a PDB in 'structure_only' mode): Phase 3's consensus table carries
+    # the structural engines' columns alone, without 'bepipred_score' or
+    # 'epidope_score' -- build_traceback_report must not assume they exist
+    # (before _TRACEBACK_COLUMNS was generalized this broke with AttributeError).
     parent = pd.DataFrame(
         {
             "accession": ["PDB1"],
             "start": [1],
             "end": [12],
             "sequence": ["AAABBBCCCDDD"],
-            "origen": ["Dt+Sn"],
+            "origin": ["Dt+Sn"],
             "discotope_score": [0.92],
             "scannet_score": [0.6],
         }
@@ -246,16 +247,16 @@ def test_traceback_camino2_sin_columnas_de_motores_de_secuencia():
     assert "epidope_score" not in result.columns
     assert result.iloc[0]["discotope_score"] == 0.92
     assert result.iloc[0]["scannet_score"] == 0.6
-    assert result.iloc[0]["origen"] == "Dt+Sn"
+    assert result.iloc[0]["origin"] == "Dt+Sn"
 
 
-# --- Deduplicacion de ventanas del modo proteina -----------------------------------------
+# --- Deduplication of protein-mode windows -------------------------------------------
 
 
-def test_dedup_fusiona_solo_si_core_y_promiscuidad_coinciden_exacto():
-    # Replica un caso real (AGR38513.1, 66-83): filas 1 y 2 comparten core
-    # pero distinta promiscuidad -> NO se fusionan.
-    # filas 3 y 4 comparten core Y promiscuidad -> se fusionan, gana el de menor %Rank.
+def test_dedup_merges_only_if_core_and_promiscuity_match_exactly():
+    # It replicates a real case (AGR38513.1, 66-83): rows 1 and 2 share a core but
+    # differ in promiscuity -> they are NOT merged.
+    # Rows 3 and 4 share both core AND promiscuity -> they are merged, and the one with the lower %Rank wins.
     parent = _parent_df("AGR38513.1", 66, "NEAAITDSAVAVAAASST")
     report = pd.DataFrame(
         [
@@ -271,19 +272,19 @@ def test_dedup_fusiona_solo_si_core_y_promiscuidad_coinciden_exacto():
     assert len(result) == 3
     fused = result[result["core_9aa"] == "DSAVAVAAA"]
     assert len(fused) == 1
-    assert fused.iloc[0]["sequence_f5"] == "AAITDSAVAVAAASS"  # el de menor min_rank_el
+    assert fused.iloc[0]["sequence_f5"] == "AAITDSAVAVAAASS"  # the one with the lowest min_rank_el
     assert fused.iloc[0]["min_rank_el"] == pytest.approx(0.286541)
 
     distinct_prom = result[result["core_9aa"] == "ITDSAVAVA"]
-    assert len(distinct_prom) == 2  # NO se fusionan: promiscuidad distinta
+    assert len(distinct_prom) == 2  # they are NOT merged: different promiscuity
 
 
-def test_dedup_core_distinto_por_1aa_no_se_fusiona():
+def test_dedup_core_differing_by_1aa_is_not_merged():
     parent = _parent_df("ACC1", 1, "AAABBBCCCDDDEEE")
     report = pd.DataFrame(
         [
             _report_row("AAABBBCCCDDDEEE", "AABBBCCCD", 3, 0.5),
-            _report_row("AAABBBCCCDDDEEE", "ABBBCCCDD", 3, 0.4),  # core distinto por 1 aa, misma promiscuidad
+            _report_row("AAABBBCCCDDDEEE", "ABBBCCCDD", 3, 0.4),  # a core differing by 1 aa, same promiscuity
         ]
     )
 
@@ -305,7 +306,7 @@ def test_dedup_core_distinto_por_1aa_no_se_fusiona():
         "DRB3_0101,HLA-DQA10501-DQB10201,HLA-DPA10201-DPB10101",
     ],
 )
-def test_validate_allele_extra_formatos_validos(value):
+def test_validate_extra_allele_valid_formats(value):
     assert validate_allele_extra(value) == value
 
 
@@ -314,20 +315,65 @@ def test_validate_allele_extra_formatos_validos(value):
     [
         "",
         "   ",
-        "DRB1_1602, DRB1_1301",  # espacio
-        "DRB1_16O2",  # letra 'O' en vez de digito
-        "DQA10501-DQB10201",  # falta prefijo 'HLA-'
-        "DRB1_160",  # solo 3 digitos
-        "DRB1_1602,",  # token vacio al final
+        "DRB1_1602, DRB1_1301",  # a space
+        "DRB1_16O2",  # the letter 'O' instead of a digit
+        "DQA10501-DQB10201",  # the 'HLA-' prefix is missing
+        "DRB1_160",  # only 3 digits
+        "DRB1_1602,",  # an empty token at the end
     ],
 )
-def test_validate_allele_extra_formatos_invalidos(value):
+def test_validate_extra_allele_invalid_formats(value):
     with pytest.raises(ValueError):
         validate_allele_extra(value)
 
 
-def test_max_peptide_mode_length_sigue_bajo_el_margen_de_crash_conocido():
-    # Ver netmhciipan_engine.py: el binario crashea en 56 aa con el panel de
-    # 27 alelos de IEDB_REFERENCE_PANEL. Este test documenta el supuesto
-    # como regresion: si alguien baja el margen por error, se entera aqui.
+def test_max_peptide_mode_length_stays_under_the_known_crash_margin():
+    # See netmhciipan_engine.py: the binary crashes at 56 aa with
+    # IEDB_REFERENCE_PANEL's panel of 27 alleles. This test documents the
+    # assumption as a regression: if someone lowers the margin by mistake, they find out here.
     assert _MAX_PEPTIDE_MODE_LENGTH < 56
+
+
+def _traceback_row(**over):
+    """A minimal row with everything ``print_traceback_table`` consumes."""
+    row = {
+        "accession": "P1",
+        "sequence_f5": "AAAKKKAAAKKKAAA",
+        "core_9aa": "AKKKAAAKK",
+        "start": 10,
+        "end": 24,
+        "origin": "Consensus",
+        "min_rank_el": 0.42,
+        "n_alleles_promiscuous": 5,
+        "n_alleles_evaluated": 27,
+    }
+    row.update(over)
+    return row
+
+
+def test_traceback_table_shows_the_population_coverage_column_when_annotated(capsys):
+    df = pd.DataFrame([_traceback_row(population_coverage_pct=73.456)])
+
+    print_traceback_table(df)
+
+    out = capsys.readouterr().out
+    assert "Pop. coverage" in out
+    assert "73.5%" in out
+
+
+def test_traceback_table_shows_a_dash_for_coverage_that_is_not_available(capsys):
+    df = pd.DataFrame([_traceback_row(population_coverage_pct=float("nan"))])
+
+    print_traceback_table(df)
+
+    out = capsys.readouterr().out
+    assert "Pop. coverage" in out
+    assert "%" not in out.split("Pop. coverage")[1]
+
+
+def test_traceback_table_omits_the_coverage_column_when_it_was_not_annotated(capsys):
+    df = pd.DataFrame([_traceback_row()])
+
+    print_traceback_table(df)
+
+    assert "Pop. coverage" not in capsys.readouterr().out

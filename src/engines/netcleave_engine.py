@@ -35,59 +35,59 @@ _OUTPUT_COLUMNS = [
     "sequence_window", "cleavage_position", "cleavage_residue", "cleavage_score", "source_sequence",
 ]
 
-# Modelo pre-entrenado local ya presente en el repo (mass-spectrometry, MHC-I,
-# familia HLA generica). Debe coincidir EXACTO con el nombre de carpeta bajo
-# 'data/models/' o NetCleave no lo encuentra (ver docstring del modulo).
+# A pretrained model already present locally in the repo (mass spectrometry,
+# MHC-I, generic HLA family). It must match EXACTLY the directory name under
+# 'data/models/' or NetCleave does not find it (see the module docstring).
 _MHC_CLASS = "I"
 _TECHNIQUE = "mass_spectrometry"
 _MHC_FAMILY = "HLA"
 
 
 def _resolve_binary() -> None:
-    """Valida que el interprete y el script de NetCleave existan."""
+    """Check that NetCleave's interpreter and script exist."""
     python_bin = Path(Settings.NETCLEAVE_PYTHON_BIN)
     script = Path(Settings.NETCLEAVE_SCRIPT_PATH)
     if not python_bin.is_file():
         raise EngineExecutionError(
-            f"No se encontro el interprete Python del venv de NetCleave en '{python_bin}'. "
-            "Ver README (Seccion de Instalacion) o apunta NETCLEAVE_PYTHON_BIN a la ubicacion correcta."
+            f"The Python interpreter of the NetCleave venv was not found at '{python_bin}'. "
+            "See README (Installation section) or point NETCLEAVE_PYTHON_BIN at the right location."
         )
     if not script.is_file():
         raise EngineExecutionError(
-            f"No se encontro el script 'NetCleave.py' en '{script}'. "
-            "Ver README (Seccion de Instalacion) o apunta NETCLEAVE_SCRIPT_PATH a la ubicacion correcta."
+            f"The 'NetCleave.py' script was not found at '{script}'. "
+            "See README (Installation section) or point NETCLEAVE_SCRIPT_PATH at the right location."
         )
     model_dir = script.parent / "data" / "models" / f"{_MHC_CLASS}_{_TECHNIQUE.replace('_', '-')}_{_MHC_FAMILY}"
     if not model_dir.is_dir():
         raise EngineExecutionError(
-            f"No se encontro el modelo pre-entrenado local de NetCleave en '{model_dir}'. "
-            "Este modelo viene bundled con el repo (no requiere reentrenamiento); si falta, "
-            "revisa que 'scipion-chem-netcleave/netcleave_src/data/models/' este completo."
+            f"The local pre-trained NetCleave model was not found at '{model_dir}'. "
+            "This model ships bundled with the repo (no retraining needed); if it is missing, "
+            "check that 'scipion-chem-netcleave/netcleave_src/data/models/' is complete."
         )
 
 
 def predict_cleavage(sequences: List[str], output_dir: Path, filename_prefix: str = "") -> pd.DataFrame:
-    """Predice sitios de cleavage MHC-I (C-terminal) con NetCleave local.
+    """Predict MHC-I (C-terminal) cleavage sites with local NetCleave.
 
     Args:
-        sequences: Secuencias/fragmentos a evaluar (idealmente >= 7 aa: NetCleave
-            necesita una ventana de 4+3 residuos alrededor de cada corte
-            candidato, fragmentos mas cortos no producen ninguna fila). Vacio
-            -> DataFrame vacio.
-        output_dir: Carpeta donde persistir el .xlsx crudo devuelto por NetCleave.
-        filename_prefix: Prefijo (tipicamente ``f"{input_stem}_"``) para el .xlsx crudo.
+        sequences: Sequences or fragments to evaluate (ideally at least 7 aa:
+            NetCleave needs a window of 4+3 residues around each candidate
+            cut, and shorter fragments produce no row at all). Empty -> empty
+            DataFrame.
+        output_dir: Directory in which to persist the raw .xlsx NetCleave returns.
+        filename_prefix: Prefix (typically ``f"{input_stem}_"``) for the raw .xlsx.
 
     Returns:
-        DataFrame con columnas ``sequence_window`` (ventana de 7 residuos
-        alrededor del corte, formato ``XXXX|XXX``), ``cleavage_position``
-        (1-indexado, residuo INMEDIATAMENTE DESPUES del corte),
-        ``cleavage_residue``, ``cleavage_score`` (0-1, score crudo de
-        NetCleave, mayor = corte mas probable).
+        A DataFrame with the columns ``sequence_window`` (the window of seven
+        residues around the cut, in the form ``XXXX|XXX``),
+        ``cleavage_position`` (1-indexed, the residue IMMEDIATELY AFTER the
+        cut), ``cleavage_residue`` and ``cleavage_score`` (0-1, NetCleave's
+        raw score; higher means a more likely cut).
 
     Raises:
-        EngineExecutionError: Si el venv/script/modelo no esta instalado, el
-            subproceso falla/excede el timeout, o la salida no tiene el
-            formato esperado.
+        EngineExecutionError: If the venv, the script or the model is not
+            installed, the subprocess fails or exceeds the timeout, or the
+            output is not in the expected format.
     """
     if not sequences:
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
@@ -101,39 +101,39 @@ def predict_cleavage(sequences: List[str], output_dir: Path, filename_prefix: st
         tmp_dir = Path(tmp)
         for i, seq in enumerate(sequences):
             fasta_path = tmp_dir / f"seq_{i}.fasta"
-            fasta_path.write_text(f">candidato_{i}\n{seq}\n", encoding="utf-8")
+            fasta_path.write_text(f">candidate_{i}\n{seq}\n", encoding="utf-8")
 
             cmd = [
                 Settings.NETCLEAVE_PYTHON_BIN, str(script_path),
                 "--mhc_class", _MHC_CLASS, "--technique", _TECHNIQUE, "--mhc_family", _MHC_FAMILY,
                 "--score_fasta", str(fasta_path),
             ]
-            logger.info("Ejecutando NetCleave local (candidato %d/%d): %s", i + 1, len(sequences), " ".join(cmd))
+            logger.info("Running local NetCleave (candidate %d/%d): %s", i + 1, len(sequences), " ".join(cmd))
             try:
                 subprocess.run(cmd, check=True, capture_output=True, text=True,
                                 timeout=Settings.NETCLEAVE_TIMEOUT_SECONDS, cwd=script_path.parent)
             except subprocess.CalledProcessError as exc:
                 raise EngineExecutionError(
-                    f"NetCleave termino con exit code {exc.returncode} en el candidato {i}: "
-                    f"{(exc.stderr or '<sin stderr>')[:2000]}"
+                    f"NetCleave finished with exit code {exc.returncode} on candidate {i}: "
+                    f"{(exc.stderr or '<no stderr>')[:2000]}"
                 ) from exc
             except subprocess.TimeoutExpired as exc:
                 raise EngineExecutionError(
-                    f"NetCleave excedio el tiempo limite de {Settings.NETCLEAVE_TIMEOUT_SECONDS}s en el candidato {i}."
+                    f"NetCleave exceeded the {Settings.NETCLEAVE_TIMEOUT_SECONDS}s time limit on candidate {i}."
                 ) from exc
 
-            # NetCleave nombra el .xlsx de salida como
-            # '<fasta_stem>_<primer_token_del_header_fasta>_NetCleave.xlsx'
-            # (ver predict_csv_or_fasta.score_set: usa el nombre del registro
-            # FASTA, no solo el stem del archivo) -- verificado leyendo el
-            # codigo fuente, no documentado en --help. Se busca por glob en
-            # vez de reconstruir el nombre exacto, para no depender de ese
-            # detalle interno si cambia entre versiones.
+            # NetCleave names the output .xlsx
+            # '<fasta_stem>_<first_token_of_the_fasta_header>_NetCleave.xlsx'
+            # (see predict_csv_or_fasta.score_set: it uses the FASTA record's
+            # name, not merely the file's stem) -- verified by reading the
+            # source code, and not documented in --help. It is searched for by
+            # glob rather than by rebuilding the exact name, so as not to
+            # depend on that internal detail should it change between versions.
             xlsx_matches = list(tmp_dir.glob(f"seq_{i}_*_NetCleave.xlsx"))
             if not xlsx_matches:
                 raise EngineExecutionError(
-                    f"NetCleave termino sin error pero no genero ningun .xlsx esperado "
-                    f"('seq_{i}_*_NetCleave.xlsx') en '{tmp_dir}' (candidato {i})."
+                    f"NetCleave finished without error but did not write any expected .xlsx "
+                    f"('seq_{i}_*_NetCleave.xlsx') at '{tmp_dir}' (candidate {i})."
                 )
             xlsx_path = xlsx_matches[0]
             raw = pd.read_excel(xlsx_path)
@@ -141,8 +141,8 @@ def predict_cleavage(sequences: List[str], output_dir: Path, filename_prefix: st
                               "Cleavage site prediction score"}
             if not expected_cols.issubset(raw.columns):
                 raise EngineExecutionError(
-                    f"El formato del .xlsx de NetCleave no coincide con lo esperado (candidato {i}). "
-                    f"Columnas encontradas: {list(raw.columns)}."
+                    f"The NetCleave .xlsx format does not match what was expected (candidate {i}). "
+                    f"Columns found: {list(raw.columns)}."
                 )
             frame = pd.DataFrame(
                 {
@@ -164,33 +164,35 @@ def predict_cleavage(sequences: List[str], output_dir: Path, filename_prefix: st
 
 
 def annotate_cterm_cleavage(traceback_df: pd.DataFrame, cleavage_df: pd.DataFrame) -> pd.DataFrame:
-    """Anota un traceback de Fase 5/5b con evidencia de corte proteasomal en el C-terminal del candidato.
+    """Annotate a Phase 5/5b traceback with evidence of proteasomal cleavage at the candidate's C-terminus.
 
-    Senal complementaria, no un filtro: un peptido puede bindear MHC-I/II con
-    fuerza pero nunca generarse via procesamiento antigenico real si el
-    proteasoma no corta exactamente donde termina el nucleo de union. Requiere
-    que ``cleavage_df`` (salida de ``predict_cleavage``) se haya corrido sobre
-    el/los peptido(s) ORIGINALES de ``safe_df`` (no solo el nucleo aceptado),
-    para conservar el contexto de flanco que NetCleave necesita alrededor de
-    cada corte candidato.
+    A complementary signal rather than a filter: a peptide may bind MHC-I/II
+    strongly yet never be generated through real antigen processing if the
+    proteasome does not cut exactly where the binding core ends. It requires
+    ``cleavage_df`` (the output of ``predict_cleavage``) to have been run over
+    the ORIGINAL peptide(s) of ``safe_df`` (not merely the accepted core), so
+    that the flanking context NetCleave needs around each candidate cut is
+    preserved.
 
-    Coincidencia exigida (no solo "hay algun corte en la region"): dado un
-    candidato cuya secuencia evaluada (``traceback_df['sequence_f5']``) es
-    substring de un ``cleavage_df['source_sequence']``, se busca una fila de
-    ``cleavage_df`` cuyo ``cleavage_position`` caiga EXACTO un residuo despues
-    del ultimo residuo del candidato dentro de esa secuencia origen
-    (``cleavage_position`` es 1-indexado y ya representa el residuo
-    inmediatamente posterior al corte, ver docstring de ``predict_cleavage``).
+    The match required (not merely "there is some cut in the region"): given a
+    candidate whose evaluated sequence (``traceback_df['sequence_f5']``) is a
+    substring of some ``cleavage_df['source_sequence']``, a row of
+    ``cleavage_df`` is sought whose ``cleavage_position`` falls EXACTLY one
+    residue after the candidate's last residue inside that source sequence
+    (``cleavage_position`` is 1-indexed and already represents the residue
+    immediately after the cut, see the docstring of ``predict_cleavage``).
 
     Args:
-        traceback_df: Salida de ``build_traceback_report`` (netmhciipan_engine
-            o netmhcpan_engine), con columna ``sequence_f5``.
-        cleavage_df: Salida de ``predict_cleavage`` corrida sobre los mismos
-            peptidos 'Seguros' de la Fase 4, con columna ``source_sequence``.
+        traceback_df: Output of ``build_traceback_report``
+            (netmhciipan_engine or netmhcpan_engine), with a ``sequence_f5``
+            column.
+        cleavage_df: Output of ``predict_cleavage`` run over the same 'Seguros'
+            peptides of Phase 4, with a ``source_sequence`` column.
 
     Returns:
-        Copia de ``traceback_df`` con dos columnas nuevas: ``netcleave_c_term_match``
-        (bool) y ``netcleave_c_term_score`` (score crudo del corte, NA si no hubo match).
+        A copy of ``traceback_df`` with two new columns:
+        ``netcleave_c_term_match`` (bool) and ``netcleave_c_term_score`` (the
+        cut's raw score, NA if there was no match).
     """
     result = traceback_df.copy()
     result["netcleave_c_term_match"] = False
