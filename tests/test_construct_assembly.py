@@ -36,6 +36,24 @@ def _bypass_self_tolerance_reblast(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def _bypass_padding_predictors(monkeypatch):
+    """By default, the two predictors invoked by '_pad_short_bcell_candidates' are
+    mocked: nothing is an allergen and nothing is glycosylated.
+
+    Without this, any test reaching the padding path invokes AlgPred2 and
+    StackGlyEmbed for real, so the result depends on an external installation that
+    a fresh clone does not have (EngineExecutionError instead of a verdict on
+    Phase 7). The tests dedicated to those two mechanisms override the mock.
+    """
+    monkeypatch.setattr(
+        construct_assembly_module, "predict_allergenicity", _mock_predict_allergenicity(set())
+    )
+    monkeypatch.setattr(
+        construct_assembly_module, "predict_nglycosylation", _mock_predict_nglycosylation(set())
+    )
+
+
 def _safe_df(rows):
     """rows: a list of dicts with at least accession/start/end/sequence plus '{engine}_score' columns."""
     return pd.DataFrame(rows)

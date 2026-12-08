@@ -23,7 +23,21 @@ bepipred-3.0b.src/
 # The human proteome's BLAST database (Phase 4): regenerable locally through
 # 'makeblastdb' from a UniProt download (see README.md, the Installation
 # section). Binary and heavy, and not source code.
-reference_db/
+# (the directory's contents, not the directory itself: git cannot re-include a
+# file whose parent directory is excluded outright, and two small curated tables
+# below do have to ship).
+reference_db/*
+
+# The two tables that are NOT regenerable from a single download and that
+# README.md documents as shipped with the repo: the filtered IEDB subset read by
+# Phase 6c and the pooled allele frequencies used by the population-coverage
+# report. Everything else inside those two directories stays ignored.
+!reference_db/iedb/
+reference_db/iedb/*
+!reference_db/iedb/bcell_protective_epitopes.csv
+!reference_db/allele_frequencies/
+reference_db/allele_frequencies/*
+!reference_db/allele_frequencies/world_pooled_afnd.csv
 
 # The pipeline's output (Phases 1-5): the regenerable results of each run of
 # pipeline.py. Neither source code nor a versionable artefact.
